@@ -164,6 +164,14 @@ class PartialSellTests(unittest.TestCase):
             with self.subTest(origins=origins), self.assertRaises(LineageCalculationError):
                 calculate_partial_sell(base_sell(), origins)
 
+    def test_fails_closed_for_small_overdraw_even_if_within_reconciliation_tolerance(self):
+        sell = base_sell(sell_quantity=D("100"), disposed_basis_thb=D("3000.01"),
+                         gross_proceeds_native=D("100"), fee_native=D("0"),
+                         net_proceeds_native=D("100"), net_cash_flow_thb=D("3000"),
+                         realized_pnl_thb=D("-0.01"))
+        with self.assertRaises(LineageCalculationError):
+            calculate_partial_sell(sell, mixed_origins())
+
     def test_deterministic_for_same_inputs_independent_of_origin_order(self):
         original = mixed_origins()
         self.assertEqual(calculate_partial_sell(base_sell(), original),
