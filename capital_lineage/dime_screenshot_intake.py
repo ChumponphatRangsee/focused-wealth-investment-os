@@ -149,8 +149,16 @@ def _validate_external_proof(image, receipt, account, broker_account_id):
     fee = _decimal(receipt.fee, "BROKER_FEE")
     if fee < 0:
         raise IntakeReview("BROKER_FEE_NEGATIVE")
-    _decimal(receipt.net_native_cash, "BROKER_NET_CASH", positive=True)
+    actual_cash = _decimal(receipt.net_native_cash, "BROKER_NET_CASH", positive=True)
     _decimal(receipt.fx_thb_per_native, "BROKER_FX", positive=True)
+    # A quote-currency fee allows independent gross-to-net reconciliation.
+    # Other fee denominations still require the broker's authoritative native
+    # cash and canonical cash reconciliation, never a guessed conversion.
+    if receipt.fee_unit == "Quote Currency":
+        gross = _decimal(receipt.quantity, "BROKER_QTY") * _decimal(receipt.price, "BROKER_PRICE")
+        expected_cash = gross + fee if receipt.action == "BUY" else gross - fee
+        if expected_cash <= 0 or abs(actual_cash - expected_cash) > TOLERANCE_NATIVE:
+            raise IntakeReview("BROKER_GROSS_FEE_NET_CASH_MISMATCH")
     broker_time = _instant(receipt.executed_at)
     if image.executed_at is not None:
         if broker_time != _instant(image.executed_at):
