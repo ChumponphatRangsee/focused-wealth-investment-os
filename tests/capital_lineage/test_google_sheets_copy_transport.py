@@ -176,6 +176,11 @@ class GoogleSheetsTransportTests(unittest.TestCase):
                           "endRowIndex": 5, "startColumnIndex": 0,
                           "endColumnIndex": 1},
                 "rows": [{"values": [{}]}], "fields": "userEnteredValue"}},
+            {"updateCells": {
+                "range": {"sheetId": IDS[LOTS], "startRowIndex": 1000,
+                          "endRowIndex": 1001, "startColumnIndex": 0,
+                          "endColumnIndex": 1},
+                "rows": [{"values": [{}]}], "fields": "userEnteredValue"}},
         ):
             with self.subTest(invalid=invalid):
                 with self.assertRaises(CopyScopeError):
@@ -193,7 +198,23 @@ class GoogleSheetsTransportTests(unittest.TestCase):
         finally:
             SHEETS[LOTS] = original
 
-    def test_08_no_server_side_cas_claim(self):
+    def test_08_direct_api_nan_and_formula_like_text_refused(self):
+        api = FakeSheetsService()
+        transport = new_transport(api)
+        for typed in ({"numberValue": float("nan")},
+                      {"stringValue": "=IMPORTDATA('x')"},
+                      {"numberValue": True}):
+            req = {"updateCells": {
+                "range": {"sheetId": IDS[LOTS], "startRowIndex": 4,
+                          "endRowIndex": 5, "startColumnIndex": 0,
+                          "endColumnIndex": 1},
+                "rows": [{"values": [{"userEnteredValue": typed}]}],
+                "fields": "userEnteredValue"}}
+            with self.assertRaises(CopyScopeError):
+                transport.batch_update(COPY_ID, [req])
+        self.assertEqual(api.write_calls, [])
+
+    def test_09_no_server_side_cas_claim(self):
         api = FakeSheetsService()
         transport = new_transport(api)
         self.assertFalse(hasattr(transport, "compare_and_swap"))
