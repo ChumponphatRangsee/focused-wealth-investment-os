@@ -1,5 +1,13 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Phase 7 remaining integration PR (code only, NOT PRODUCTION)
+
+- Added capital_lineage/dime_screenshot_intake.py: on-demand PNG/JPEG byte intake, SHA256 image identity, separate injected image reader and independently authenticated broker execution/funding reader. Exact receipt, configured broker account ID, asset, action, quantity, price, quote-currency fee, FX, execution time, native cash and already-posted unique canonical Transactions Source ID are checked. Missing broker cash/FX/source provenance fails closed. An unposted trade returns CANONICAL_POSTING_REQUIRED; the existing Dime-to-Transactions workflow still owns accounting.
+- Added capital_lineage/google_sheets_copy_transport.py: injected authorized Google Sheets v4 service bridge for existing CopyOnlyLineageWriter, strict copy workbook title/ID, lineage sheet IDs, typed cell-only changes, protected read-only-region digest, readback and scoped recovery. No credentials, server-side compare-and-swap, automated jobs or Production writer shipped.
+- The new image parser, authenticated Dime API, broker settlement/FX verification and actual connector-backed full E2E are NOT deployed or verified; all new tests use simulated ports and data. The SELL proceeds remain QUARANTINED_UNRESOLVED until independently settled.
+- Live Read-only Production vs COPY parity in seven bounded rectangles: Transactions, Holdings, Performance, Dashboard, Checks, Capital Lots, Capital Allocations. Latest Source ID SRC-0031. No real eligible new Dime trade. No live write was initiated.
+- Release remains PRODUCTION_ACTIVATION_BLOCKED; auto_trade=false; portfolio_mutation=false; Shadow Automation OFF. Production recovery drill SKIPPED_BY_USER_NOT_VERIFIED. CI must pass prior to merge; merge alone is not live authorization.
+
 ## 2026-11-30 — Capital Lineage Phase 7 copy-only E2E bridge (not Production)
 
 - **Operating source:** `DIME_SCREENSHOT_TRANSACTION_WORKFLOW_Update_11-20-2026.md`. The canonical screenshot-to-Transactions posting and independent Holdings/Dashboard checks remain required **before** new Shadow processing. The Phase 7 code does NOT parse raw image bytes, write Transactions, move prices, or execute trades.

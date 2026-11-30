@@ -309,6 +309,46 @@ phase7_copy_only_e2e:
     - approved_specific_first_production_write
   actual_production_restore_drill: SKIPPED_BY_USER_NOT_VERIFIED
 
+
+phase7_remaining_integrations:
+  date: "2026-11-30"
+  state: FEATURE_BRANCH_OFFLINE_ONLY_NOT_DEPLOYED
+  image_intake:
+    module: capital_lineage/dime_screenshot_intake.py
+    accepts: [PNG_BYTES, JPEG_BYTES]
+    image_reader: INJECTED_NOT_SHIPPED
+    native_dime_ocr: NOT_IMPLEMENTED
+    posted_canonical_source_id: required
+    missing_canonical_status: CANONICAL_POSTING_REQUIRED
+  independent_broker_evidence:
+    execution: INJECTED_TRUSTED_BROKER_PORT_NOT_SHIPPED
+    broker_account_id_mapping: required
+    exact_timezone_aware_execution: required
+    price_fee_fx_cash_reconciliation: required
+    buy_cash_activity_and_source_lot_provenance: required
+    screenshot_verified_flag_accepted_as_cash_proof: false
+    sell_lots_status: QUARANTINED_UNRESOLVED
+    real_broker_api_acceptance: NOT_TESTED
+  google_sheets_copy_transport:
+    module: capital_lineage/google_sheets_copy_transport.py
+    injected_authorized_v4_client: required
+    target: PRIVATE_COPY_ONLY
+    workbook_and_sheet_id_validation: required
+    protected_sha256: client_side_not_server_cas
+    real_live_integration_acceptance: NOT_TESTED
+    server_side_concurrent_compare_and_swap: NOT_VERIFIED
+    multi_writer_two_tab_recovery: NOT_VERIFIED
+  acceptance:
+    synthetic_image_broker_and_v4_transport_tests: ADDED_PENDING_CI
+    live_source_copy_seven_bounded_ranges: READ_ONLY_MATCH
+    verified_new_real_dime_trade: NOT_AVAILABLE
+    production_restore_drill: SKIPPED_BY_USER_NOT_VERIFIED
+    first_production_write_approval: NOT_GRANTED
+  release: PRODUCTION_ACTIVATION_BLOCKED
+  auto_trade: false
+  portfolio_mutation: false
+  shadow_automation: OFF
+
 historical_migration:
   mode: evidence_first
   ambiguous_funding: LEGACY_UNKNOWN
