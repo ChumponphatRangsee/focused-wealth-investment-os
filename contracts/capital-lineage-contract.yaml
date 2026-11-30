@@ -152,6 +152,31 @@ isolated_shadow_processor:
   edit_canonical_transactions_or_holdings_or_performance: forbidden
   activation: SEPARATE_APPROVAL_REQUIRED
 
+phase5_acceptance:
+  implementation: OFFLINE_FIXTURE_SUITE_ONLY
+  scenarios:
+    - explicit_evidenced_contribution_buy
+    - profitable_sell_settlement_gate_then_buy
+    - mixed_partial_and_full_sell
+    - loss_no_manufactured_cash
+    - source_id_replay_idempotency
+    - account_currency_fx_evidence_fail_closed
+    - withdrawal_insufficient_cash_pending
+    - backdated_correction_stop_for_review
+    - fixture_commit_and_readback_failure_recovery
+    - preserved_canonical_accounting_and_native_thb_conservation
+  user_waiver:
+    scope: LIVE_PRODUCTION_RECOVERY_TEST_ONLY
+    status: SKIPPED_BY_USER_NOT_VERIFIED
+    not_equivalent_to: PRODUCTION_ROLLBACK_PASS
+  release_gates:
+    - production_google_sheets_write_adapter_not_implemented
+    - production_atomicity_concurrency_and_recovery_not_verified
+    - broker_cash_settlement_fx_authentication_not_implemented
+    - independent_authorization_required_before_live_writes
+    - separate_phase6_activation_approval_required
+  production_write_allowed: false
+
 historical_migration:
   mode: evidence_first
   ambiguous_funding: LEGACY_UNKNOWN
