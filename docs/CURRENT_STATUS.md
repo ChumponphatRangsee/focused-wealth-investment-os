@@ -1,5 +1,14 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Capital Lineage Phase 7 copy-only E2E bridge (not Production)
+
+- **Operating source:** `DIME_SCREENSHOT_TRANSACTION_WORKFLOW_Update_11-20-2026.md`. The canonical screenshot-to-Transactions posting and independent Holdings/Dashboard checks remain required **before** new Shadow processing. The Phase 7 code does NOT parse raw image bytes, write Transactions, move prices, or execute trades.
+- `capital_lineage/copy_only_e2e.py` composes existing Phase 4 `MemoryShadowStore` preview with existing `CopyOnlyLineageWriter`. Strict exact schema, unique canonical Source ID, Data Checks, Core/Shadow Checks, account/asset/action/qty/fee/price/receipt consistency, Google date serial normalization, offset-aware event time, missing broker proof fail closed, structured lot/allocation typed `CellChange` plans and an explicit protected-canonical-fingerprint recheck immediately before any copy-only write, source-replay no-op.
+- A distinct, independent authenticated **broker verifier** remains an injected requirement; none is deployed. All tests use synthetic fixture receipts and a fake verifier. The screenshot alone is not proof that cash is settled or available.
+- `tests/capital_lineage/test_phase7_copy_only_e2e.py` covers 16 synthetic E2E scenarios. No Production Google Sheets writes or scheduled runtime. Previous connected full-row copy rollback/reconciliation was separately verified in Phase 6; Phase 7 is not automatically executed against the live workbook.
+- **Remaining Production gates:** trusted broker receipt/settlement/FX verifier, actual screenshot ingestion integration, server-side Google Sheets concurrency/CAS and write recovery design, independently supported real newly posted Dime trade and **specific scoped first-write approval**. User-waived real Production restore drill remains `SKIPPED_BY_USER_NOT_VERIFIED` (not PASS). `auto_trade=false`, `portfolio_mutation=false`, Shadow Automation OFF.
+
+
 ## 2026-11-30 — Capital Lineage full-row copy-only integration rehearsal PASS (NOT PRODUCTION)
 
 - Reused the existing owner-only private copy of Investment Portfolio Tracker. **No Production writes.** Verified no data/formula cells existed in `_Capital Lots!A40:Q44` or `_Capital Allocations!A40:P41` before the drill.
