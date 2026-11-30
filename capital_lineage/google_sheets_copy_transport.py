@@ -6,6 +6,7 @@ This adapter is not proof of server-side compare-and-swap.
 """
 import hashlib
 import json
+import math
 
 from .copy_only_sheet_writer import (
     LOTS, ALLOCATIONS, COPY_MARKER, CopyScopeError, CellRef,
@@ -97,7 +98,7 @@ class GoogleSheetsV4CopyTransport:
         self._check_id(spreadsheet_id)
         if not isinstance(refs, tuple) or any(
             not isinstance(x, CellRef) or x.tab not in self.expected_ids
-            or x.row < 4 or x.col < 0
+            or x.row < 4 or x.row >= 1000 or x.col < 0
             or x.col >= (17 if x.tab == LOTS else 16) for x in refs
         ):
             raise CopyScopeError("UNSCOPED_READ_REFERENCES")
@@ -175,7 +176,7 @@ class GoogleSheetsV4CopyTransport:
             row = area.get("startRowIndex")
             col = area.get("startColumnIndex")
             if (sid not in allowed_ids or type(row) is not int
-                    or type(col) is not int or row < 4
+                    or type(col) is not int or row < 4 or row >= 1000
                     or col < 0 or col >= allowed_ids[sid]
                     or area.get("endRowIndex") != row + 1
                     or area.get("endColumnIndex") != col + 1
@@ -190,10 +191,23 @@ class GoogleSheetsV4CopyTransport:
             value = rows[0]["values"][0]
             if not isinstance(value, dict) or (
                 value and (set(value) != {"userEnteredValue"}
+                           or not isinstance(value["userEnteredValue"], dict)
                            or set(value["userEnteredValue"]) not in
                            ({"stringValue"}, {"numberValue"}, {"boolValue"}))
             ):
                 raise CopyScopeError("UNSAFE_FORMULA_OR_CELL_OBJECT")
+            if value:
+                kind, scalar = next(iter(value["userEnteredValue"].items()))
+                if (kind == "stringValue"
+                        and (not isinstance(scalar, str) or scalar.startswith("="))):
+                    raise CopyScopeError("UNSAFE_FORMULA_LIKE_TEXT")
+                if kind == "numberValue" and (
+                    isinstance(scalar, bool) or not isinstance(scalar, (int, float))
+                    or not math.isfinite(scalar)
+                ):
+                    raise CopyScopeError("UNSAFE_CELL_NUMBER")
+                if kind == "boolValue" and not isinstance(scalar, bool):
+                    raise CopyScopeError("UNSAFE_CELL_BOOLEAN")
         return self.service.spreadsheets().batchUpdate(
             spreadsheetId=spreadsheet_id, body={"requests": requests},
         ).execute()
