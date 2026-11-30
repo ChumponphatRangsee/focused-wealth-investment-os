@@ -1,5 +1,14 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Capital Lineage COPY-ONLY Sheets adapter and private copy rollback rehearsal (NOT ACTIVATED)
+
+- **New code:** `capital_lineage/copy_only_sheet_writer.py` is a dependency-injected, code-level **copy-only** Google Sheets `updateCells` writer for the existing `_Capital Lots` and `_Capital Allocations` tab data ranges. It checks copied workbook title/ID, sheet IDs, typed exact `userEnteredValue` preimages twice, target readback and protected-fingerprint parity; on known partial failure restores only expected values and stops on unexpected concurrent edits. No live Production adapter or automatic trigger.
+- **Actual connected COPY-only evidence:** a newly created owner-only private Workbook copy (distinct from Production) was verified against all six source data/control ranges. `_Capital Lots!Q40` and `_Capital Allocations!P40` were blank Notes cells. The interrupted single-tab write → exact restoration drill passed; a two-tab batchUpdate → exact readback → restore of both Notes cells also passed, retaining original formatting. **Only the copy was modified**, not the Production workbook.
+- **Limited scope:** this is a two-cell Notes-only Recovery Drill, not an authenticated full transaction/lot update or a production-level atomic rollback guarantee. The Python module has an injected transport interface; it is not wired to the native Google Sheets connector and cannot access an arbitrary live workbook with shipped credentials. Google Sheets has no proven per-cell compare-and-swap in this design.
+- **Production remains NO-GO:** 31 canonical Transactions through SRC-0031, 27 lots, 0 AVAILABLE, 4 quarantined, 24 allocations, Core + Shadow Checks OK. No new broker settlement/FX/source receipt exists in this workflow. No live sheet data writes, Supabase/Edge/Cron, accounting/price or trading actions. `auto_trade=false`, `portfolio_mutation=false`, Shadow Automation OFF.
+- **Waiver retained:** testing data recovery on **Production** itself was skipped at the user's request, `SKIPPED_BY_USER_NOT_VERIFIED` (not PASS). Code-level copy allowlists are not server-side OAuth restrictions. Specific first-live-write approval and trusted broker evidence remain prerequisites.
+
+
 ## 2026-11-30 — Capital Lineage Phase 6 READ-ONLY NO-GO preflight; NOT activated
 
 - Phase 1–5 merged through Phase 5 PR #142. All 64 Capital Lineage unit/acceptance tests passed at Phase 5 CI; these were fixture-level tests and **not Production write certification**.
