@@ -209,6 +209,33 @@ phase6_manual_activation:
     - fresh_specific_operator_approval
   activation_by_git_merge: forbidden
 
+copy_only_google_sheets_writer:
+  stage: COPY_ONLY_REHEARSAL_PARTIAL_PASS_NOT_DEPLOYED
+  adapter_module: capital_lineage/copy_only_sheet_writer.py
+  transport: DEPENDENCY_INJECTED_NO_CREDENTIALS
+  external_google_sheets_connector_integration: NOT_IMPLEMENTED
+  hard_requirements:
+    - destination_workbook_id_must_differ_from_production
+    - destination_workbook_title_must_start_capital_lineage_copy_only
+    - tab_names_and_ids_must_match_existing_two_lineage_tabs
+    - only_lineage_data_rows_and_columns
+    - update_cells_user_entered_value_only
+    - exact_typed_preimage_checked_twice
+    - reject_formulas_chips_and_other_sheet_modifications
+    - postwrite_readback_and_protected_snapshot_parity
+    - fail_closed_on_unknown_concurrent_edit
+  recovery:
+    real_production_drill: SKIPPED_BY_USER_NOT_VERIFIED
+    private_copy_workbook_notes_only_drill: PASS
+    partial_first_tab_write_then_restore: PASS
+    two_tab_notes_batch_then_restore: PASS
+    full_lineage_data_migration_roundtrip: NOT_TESTED
+    server_side_compare_and_swap: NOT_VERIFIED
+    real_production_rollback: NOT_VERIFIED
+  actual_live_broker_trade_eligible: false
+  production_write_allowed: false
+  automatic_activation: false
+
 historical_migration:
   mode: evidence_first
   ambiguous_funding: LEGACY_UNKNOWN
