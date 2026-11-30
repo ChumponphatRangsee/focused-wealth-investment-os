@@ -15,6 +15,7 @@ The live Production rollback drill was explicitly waived, NOT passed.
 from dataclasses import dataclass
 from copy import deepcopy
 import json
+import math
 
 LOTS = "_Capital Lots"
 ALLOCATIONS = "_Capital Allocations"
@@ -72,7 +73,7 @@ def _check_value(value):
     if key == "stringValue" and not isinstance(val, str):
         raise CopyScopeError("INVALID_STRING_VALUE")
     if key == "numberValue" and (not isinstance(val, (float, int))
-                                 or isinstance(val, bool)):
+                                 or isinstance(val, bool) or not math.isfinite(val)):
         raise CopyScopeError("INVALID_NUMBER_VALUE")
     if key == "boolValue" and not isinstance(val, bool):
         raise CopyScopeError("INVALID_BOOL_VALUE")
