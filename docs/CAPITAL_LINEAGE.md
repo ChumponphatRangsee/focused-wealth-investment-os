@@ -155,9 +155,9 @@ Before enabling it:
 
 ---
 
-## Lean implementation plan — DRAFT (Phases 1–6)
+## Lean implementation plan (Phases 1–6)
 
-**Status:** plan only; not approval to turn on automation. The existing historical Shadow Mode attribution continues unchanged.
+**Status:** staged implementation plan merged 2026-11-30; Phase 1 read-only baseline verified below. Future Shadow automation is still disabled and requires separate activation approval.
 
 **Goal:** after a completed Dime trade is entered in canonical `Transactions`, separately and safely calculate its capital source and update the existing `Holdings` / `Dashboard` attribution views. Do not build another accounting system.
 
@@ -221,3 +221,17 @@ Run these scenarios against an isolated workbook copy / fixtures before any live
 - If the existing `Performance` record cannot prove the timing or currency of an external flow, do not silently add a funding lot.
 - A Capital Lineage issue must never invalidate an otherwise correct Dime transaction or core portfolio valuation.
 - This draft documents future work; **implementation, production writes, and automated processing remain disabled**.
+
+### Phase 1 baseline receipt — 2026-11-30 (READ-ONLY PASS)
+
+- **Snapshot:** copied the live workbook to a dated Drive backup before Phase 1 review: `1J7CqYb-JNP8ckAEdi9pCKsPZ35Xl2jwFws0vECtBaVE`. No modifications to the production workbook.
+- **Canonical ledger:** 31 `Transactions` rows, 31 unique `Source ID` values (through `SRC-0031`), all existing row Data Checks OK; types present: `BUY`, `SELL`, `TRANSFER_IN`; native currencies include **USD and USDT** (do not mix).
+- **Existing positions:** 15 Open and 1 Closed in `Holdings`; total Open Cost Basis **฿342,660.85599**. Formula-derived accounting remained unchanged from the backup. Market value is price-driven and is not a lineage baseline.
+- **Shadow engine:** 27 unique capital lots and 24 unique allocations; 0 verified `AVAILABLE` lots, 4 quarantined unresolved CRWD lots, 0 negative lot balances.
+- **External cash:** `Performance` records one confirmed Best-account **+฿10,000 on 2026-09-03**. Its `ALL` row repeats the same contribution for reporting; never count both rows. `Performance` holds daily dates, not a certified intraday deposit order or a USD-conversion receipt.
+- **Existing checks:** core `Overall Operational Status=OK`, `Failed Checks=0`, `Capital Lineage Shadow Status=OK`. Canonical realized P&L total from recorded trades: **฿28,926.831196**.
+- **Readback comparison:** backup vs live was identical for `Transactions!A4:V35`, `Holdings!A4:F20`, `Performance!A8:E64`, `_Capital Lots!A4:Q31`, and `_Capital Allocations!A4:P28`.
+- **Input limitations for phases 2–4:** trade date cells use mixed date representations; precise execution timestamps are mostly in free-text Notes or absent; `Performance` does not establish within-day ordering; a BUY cannot create verified cash; historic `QUARANTINED_UNRESOLVED` CRWD funds are not available for allocation. Limit initial Phase 4 support to inputs with explicit, same-account/native-currency proof.
+- **UI note:** the two engine sheets currently report as *visible* in workbook metadata despite the hidden-surface design. No change was made during this read-only Phase 1 review; resolve separately if normal UI should keep them hidden.
+
+**Phase 1 exit:** PASS for baseline capture and architecture/input readiness. **Next:** Phase 2 isolated partial-SELL calculations, then Phase 3 deterministic verified-cash funding rules. No production processing enabled.
