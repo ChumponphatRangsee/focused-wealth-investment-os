@@ -312,7 +312,7 @@ phase7_copy_only_e2e:
 
 phase7_remaining_integrations:
   date: "2026-11-30"
-  state: FEATURE_BRANCH_OFFLINE_ONLY_NOT_DEPLOYED
+  state: MERGED_OFFLINE_CODE_ONLY_NOT_DEPLOYED
   image_intake:
     module: capital_lineage/dime_screenshot_intake.py
     accepts: [PNG_BYTES, JPEG_BYTES]
@@ -339,7 +339,7 @@ phase7_remaining_integrations:
     server_side_concurrent_compare_and_swap: NOT_VERIFIED
     multi_writer_two_tab_recovery: NOT_VERIFIED
   acceptance:
-    synthetic_image_broker_and_v4_transport_tests: ADDED_PENDING_CI
+    synthetic_image_broker_and_v4_transport_tests: PASS_148_OFFLINE_CI_PR_147
     live_source_copy_seven_bounded_ranges: READ_ONLY_MATCH
     verified_new_real_dime_trade: NOT_AVAILABLE
     production_restore_drill: SKIPPED_BY_USER_NOT_VERIFIED

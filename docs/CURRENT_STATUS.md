@@ -1,5 +1,13 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Phase 7 remaining integration CI verified and merged (#147), NOT ACTIVATED
+
+- PR #147 squash-merged to main at 255ea2c1ec2e6a8aad9702e0dda598fbf6b13f26 after all three head-specific PR CI workflows passed: Capital Lineage Shadow **148/148 offline synthetic tests**, SEC-first Research CI PASS, and Price-only Source Contract CI PASS.
+- The merged Python code accepts raw image bytes only through injected image and independently authenticated broker interfaces, and a COPY-only Google Sheets v4 service injected at runtime. No native Dime OCR/API client, credential or Production writer was deployed. No real trade beyond SRC-0031 was evidenced.
+- Following the merge, bounded Production/COPY read-only parity remained exact in Transactions A32:V35, _Capital Lots A28:Q31, _Capital Allocations A25:P28 and Checks A20:G22. No Production Google Sheets mutation was initiated.
+- Real broker receipt, settlement, FX and cash-chain authentication; live execution of the new v4 adapter on the copy; server-side Google Sheets CAS and simultaneous two-tab recovery remain NOT VERIFIED.
+- **Release NO-GO:** PRODUCTION_ACTIVATION_BLOCKED, auto_trade=false, portfolio_mutation=false, Shadow Automation OFF. Actual Production recovery drill SKIPPED_BY_USER_NOT_VERIFIED (not PASS); separate trade-specific first Production write approval still mandatory.
+
 ## 2026-11-30 — Phase 7 remaining integration PR (code only, NOT PRODUCTION)
 
 - Added capital_lineage/dime_screenshot_intake.py: on-demand PNG/JPEG byte intake, SHA256 image identity, separate injected image reader and independently authenticated broker execution/funding reader. Exact receipt, configured broker account ID, asset, action, quantity, price, quote-currency fee, FX, execution time, native cash and already-posted unique canonical Transactions Source ID are checked. Missing broker cash/FX/source provenance fails closed. An unposted trade returns CANONICAL_POSTING_REQUIRED; the existing Dime-to-Transactions workflow still owns accounting.
