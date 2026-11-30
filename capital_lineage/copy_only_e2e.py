@@ -94,6 +94,7 @@ class CopyE2EPlan:
     created_allocations: int = 0
     production_write_allowed: bool = False
     broker_authentication_included: bool = False
+    expected_protected_fingerprint: str = ""
 
 
 class E2EStop(ValueError):
@@ -319,7 +320,8 @@ def prepare_copy_only_e2e(
         if not changes:
             raise E2EStop("PROCESSOR_APPLIED_WITHOUT_LINEAGE_DELTA")
         return CopyE2EPlan(COPY_READY, source, "COPY_ONLY_FIXTURE_RECONCILED", changes,
-                           outcome.created_lots, outcome.created_allocations)
+                           outcome.created_lots, outcome.created_allocations,
+                           expected_protected_fingerprint=initial.protected_fingerprint)
     except E2EStop as exc:
         return CopyE2EPlan(COPY_REVIEW, source, str(exc), ())
     except Exception as exc:
@@ -335,4 +337,10 @@ def apply_prepared_copy_plan(
         raise E2EStop("COPY_ONLY_WRITER_REQUIRED")
     if plan.status != COPY_READY or not plan.changes or plan.production_write_allowed:
         raise E2EStop("NO_APPROVED_COPY_ONLY_CHANGE_PLAN")
+    # Reject stale canonical accounting before any copy-only write request.
+    # This is a client preflight check, NOT a server-side CAS.
+    if (not plan.expected_protected_fingerprint or
+            writer.client.protected_digest(writer.copy_id)
+            != plan.expected_protected_fingerprint):
+        raise E2EStop("STALE_PROTECTED_CANONICAL_SNAPSHOT")
     return writer.apply(plan.changes)
