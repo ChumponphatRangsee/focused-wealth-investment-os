@@ -269,6 +269,45 @@ copy_full_row_rehearsal:
     independent_broker_trade_and_settlement_authentication: NOT_IMPLEMENTED
     production_activation: BLOCKED
 
+phase7_copy_only_e2e:
+  state: CODE_INTEGRATED_OFFLINE_SYNTHETIC_TESTS_ONLY
+  module: capital_lineage/copy_only_e2e.py
+  source_operating_workflow: DIME_SCREENSHOT_TRANSACTION_WORKFLOW_Update_11-20-2026.md
+  starts_after_canonical_transactions_posted: true
+  screenshot_ocr_or_transaction_writer: NOT_IMPLEMENTED_IN_THIS_MODULE
+  requires:
+    - unique_posted_canonical_source_id
+    - valid_existing_core_and_shadow_checks
+    - strict_transactions_lots_allocations_schema
+    - screenshot_account_asset_action_quantity_and_optional_details_reconciliation
+    - exact_timezone_aware_execution_receipt
+    - independent_external_broker_receipt_verifier
+    - buy_native_cash_account_fx_and_settlement_evidence
+  date:
+    google_sheet_serial_calendar_conversion: IMPLEMENTED_DATE_ONLY
+    infer_intraday_execution_time: forbidden
+  shadow_engine: MemoryShadowStore_only
+  persistence: CopyOnlyLineageWriter_on_demand_only
+  immutable_surfaces:
+    - Transactions
+    - Holdings
+    - Performance
+    - Dashboard
+    - Price_Data_and_Fwios_valuation
+  missing_or_ambiguous_evidence: SHADOW_UPDATE_PENDING_OR_STOP_FOR_REVIEW
+  duplicate_source: IDEMPOTENT_NOOP
+  sell_proceeds_status: QUARANTINED_UNRESOLVED
+  broker_receipt_authentication: REQUIRES_INJECTED_EXTERNAL_TRUSTED_VERIFIER_NOT_SHIPPED
+  live_google_sheets_adapter: NOT_IMPLEMENTED
+  production_write_allowed: false
+  cron_or_automation_enabled: false
+  known_unverified:
+    - real_broker_receipt_fx_and_settlement
+    - server_side_google_sheets_compare_and_swap
+    - simultaneous_two_tab_write_recovery
+    - approved_specific_first_production_write
+  actual_production_restore_drill: SKIPPED_BY_USER_NOT_VERIFIED
+
 historical_migration:
   mode: evidence_first
   ambiguous_funding: LEGACY_UNKNOWN
