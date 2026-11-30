@@ -177,6 +177,38 @@ phase5_acceptance:
     - separate_phase6_activation_approval_required
   production_write_allowed: false
 
+phase6_manual_activation:
+  stage: READ_ONLY_PREFLIGHT_IMPLEMENTED_NOT_ACTIVATED
+  live_write_allowed: false
+  live_write_adapter: NOT_IMPLEMENTED
+  run_mode: ON_DEMAND_READ_ONLY_ONLY
+  scheduled_trigger: false
+  preflight:
+    exact_canonical_source_id_and_data_checks: required
+    existing_core_and_shadow_checks: required
+    unique_lot_and_allocation_ids: required
+    nonnegative_lot_balances: required
+    isolated_clone_dry_run_only: true
+    minimal_audit_receipt_sha256: true
+    personal_transaction_rows_not_logged: true
+  live_evidence:
+    new_qualified_canonical_trade: NOT_YET_AVAILABLE
+    independent_broker_settlement_fx_authentication: NOT_IMPLEMENTED
+    currently_evidenced_available_lots: 0
+  recovery:
+    real_production_drill: SKIPPED_BY_USER_NOT_VERIFIED
+    independent_copy_workbook_rehearsal: NOT_COMPLETED
+    two_tab_atomicity_and_concurrency: NOT_VERIFIED
+  activation_release_state: PRODUCTION_ACTIVATION_BLOCKED
+  required_before_specific_live_write:
+    - implement_reviewed_only_two_lineage_sheet_adapter
+    - independent_broker_time_currency_settlement_validation
+    - independent_copy_workbook_backup_restore_rehearsal
+    - scoped_write_readback_and_concurrent_change_guards
+    - qualified_new_dime_transaction
+    - fresh_specific_operator_approval
+  activation_by_git_merge: forbidden
+
 historical_migration:
   mode: evidence_first
   ambiguous_funding: LEGACY_UNKNOWN

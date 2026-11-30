@@ -1,5 +1,15 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Capital Lineage Phase 6 READ-ONLY NO-GO preflight; NOT activated
+
+- Phase 1–5 merged through Phase 5 PR #142. All 64 Capital Lineage unit/acceptance tests passed at Phase 5 CI; these were fixture-level tests and **not Production write certification**.
+- New pure Phase 6 `activation_preflight.py` and existing `docs/CAPITAL_LINEAGE.md` operation checklist can validate a **read-only snapshot**, preview with an in-memory clone, and emit a minimal deterministic audit receipt. **Hardcoded Production activation BLOCKED**; no Google Sheets write adapter or automatic trigger.
+- Latest Production Tracker inspected read-only: 31 unique canonical Transactions (through SRC-0031), 27 lots, 24 allocations, **zero AVAILABLE lots**, 4 quarantined unresolved lots, core + Shadow Checks OK. Only Best +฿10,000 on 2026-09-03 is an explicit Performance contribution; the `ALL` duplicate is a rollup, not separate money. **No new fully evidenced trade is available for a certified live dry-run/write.**
+- User expressly waived the **actual Production data-recovery drill**, not the requirement for a safe adapter and independent backup/recovery safeguards. Waiver stays `SKIPPED_BY_USER_NOT_VERIFIED` and must not be reported as PASS.
+- Phase 6 live on-demand mutation **NOT ACTIVATED**. Requires separate broker receipt authentication, Google Sheets date normalization, copy-workbook recovery rehearsal, code-reviewed two-tab read/write/readback/concurrency design, independent live supported trade and specific first-write authorization.
+- No live Google Sheets edits, Supabase/Cron/Edge changes, trader orders or pricing/accounting changes; `auto_trade=false`, `portfolio_mutation=false`. Shadow Automation OFF.
+
+
 ## 2026-11-30 — Capital Lineage Phase 5 isolated acceptance; live recovery drill SKIPPED BY USER
 
 - Phase 2 PR #139, Phase 3 PR #140 and Phase 4 PR #141 were merged into GitHub `main` with all corresponding isolated CI passing. No production processor or on-demand Google Sheets write adapter was deployed.
