@@ -133,12 +133,14 @@ class MemoryShadowStore:
         self._current = deepcopy(snapshot)
         self.fail_before_commit = False
         self.tamper_readback = False
+        self._committed = False
 
     def read(self):
         result = deepcopy(self._current)
-        if self.tamper_readback:
+        if self.tamper_readback and self._committed:
             changed = deepcopy(result)
-            changed.lots[0]["Status"] = "TAMPERED"
+            if changed.lots:
+                changed.lots[0]["Status"] = "TAMPERED"
             return changed
         return result
 
@@ -154,9 +156,11 @@ class MemoryShadowStore:
             allocations=tuple(deepcopy(allocations)),
             protected_fingerprint=expected.protected_fingerprint,
         )
+        self._committed = True
 
     def rollback_fixture_only(self, original):
         self._current = deepcopy(original)
+        self._committed = False
 
 
 def run_isolated_on_demand(
@@ -352,6 +356,15 @@ def _build_sell(event, trade, lots, allocs, stamp):
             native_remaining=native, thb_remaining=basis,
         ))
         mapping[oid] = a
+    known_lots = {l["Lot ID"]: l for l in lots}
+    for origin in originals:
+        parent = known_lots.get(origin.lot_id)
+        if parent is None:
+            raise _Stop("INVESTED_SOURCE_LOT_MISSING")
+        if (parent.get("Account"), parent.get("Currency"),
+                parent.get("Origin Class")) != (
+                origin.account, origin.currency, origin.origin_class):
+            raise _Stop("INVESTED_SOURCE_LOT_LINEAGE_MISMATCH")
     result = calculate_partial_sell(trade, tuple(originals))
     created = 0
     for disposed in result.dispositions:
