@@ -157,7 +157,7 @@ Before enabling it:
 
 ## Lean implementation plan (Phases 1–6)
 
-**Status:** Phase 1 baseline PASS; Phase 2 implemented in PR #139 (not yet merged); Phase 3 evidence-gated deterministic allocation proposed in a stacked PR with offline tests. Phases 4–6 not implemented. Shadow automation remains disabled and requires separate approval.
+**Status:** Phase 1 baseline PASS; Phase 2 merged PR #139; Phase 3 merged PR #140; Phase 4 isolated on-demand processor implemented on an unmerged PR branch, **without a production Google Sheets adapter**. Phase 5 acceptance and Phase 6 controlled activation remain pending. Shadow automation is disabled.
 
 **Goal:** after a completed Dime trade is entered in canonical `Transactions`, separately and safely calculate its capital source and update the existing `Holdings` / `Dashboard` attribution views. Do not build another accounting system.
 
@@ -292,3 +292,21 @@ PYTHONPATH=. python -m unittest discover -s tests/capital_lineage -p 'test_*.py'
 The test suite includes at least 22 Phase 3 cases covering deterministic FIFO, linked-funding precedence, account/currency boundaries, USD/USDT isolation, source/FX conversion proof, stale/ambiguous date-only inputs, quarantined lots, withdrawal-caused shortfall, duplicate IDs, negative balances, atomic failure, deterministic repeats and future replay limits. GitHub Actions runs these **with** the Phase 2 regression tests and no external dependencies.
 
 **Exit gate:** Phase 3 pure calculation policy is implemented in isolated code; GitHub checks must pass and the PR must be reviewed before considering Phase 3 merged. Phase 4–6 are not implemented, and none of this is Production automation approval.
+
+### Phase 4 isolated on-demand processor — 2026-11-30 (TEST-DOUBLE ONLY)
+
+**Scope:** new `capital_lineage/shadow_processor.py` connects the already tested Phase 2 SELL and Phase 3 BUY calculators to an injected `MemoryShadowStore` for deterministic **read → validate → calculate → atomic two-sheet fixture write → readback**. It intentionally includes **NO** Google Sheets production write adapter, manual CLI that can touch live Sheets, Supabase/Edge/Cron work, or broker API calls. The fixture-only store refuses non-memory adapters by exact type. No production Sheet writes are authorized by this PR.
+
+**Input contract:**
+- A canonical `Transactions` row must appear exactly once for the `Source ID`, have `Data Check=OK`, and match supplied Action, account, asset, native currency, FX and ledger-generated cash/basis/P&L values. SELL additionally must match the ledger's post-SELL quantity and running Cost Basis. BUY must reconcile native cash and Cost Basis through Phase 3.
+- A separately supplied timezone-aware broker execution timestamp/receipt must identify the transaction. **Mixed date representations discovered in Phase 1, including Google Sheet serial dates, fail closed** until an independent canonical date normalization/receipt verification step exists. Do not infer ordering from a dated `Performance` row.
+- BUY funding requires separately evidenced pre-BUY cash/activity chain, plus independently evidenced `AVAILABLE` cash lots matching the existing two lineage sheets. Phase 3 returns `SHADOW_UPDATE_PENDING` with no writes when funds or evidence are incomplete. The fixture does **not** authenticate broker receipts; this remains a production integration gate.
+- SELL uses current same-account/asset/currency invested allocations, validates each parent lot, invokes Phase 2 and atomically reduces invested attribution. Returned principal retains original origin classes/assets; new realized profit is attributed to the asset sold. **Every generated returned/profit lot is `QUARANTINED_UNRESOLVED`**, not `AVAILABLE`; it must not fund a subsequent BUY until settled/available broker cash is separately proved.
+
+**Idempotency and corrections:** uses existing Source ID, deterministic SHA-256 allocation/lot IDs, and a digest/timestamp marker stored only in the **existing Notes** fields of the lineage sheets. A repeated request with the same evidence is a no-op. Any conflicting Source ID, changed/bad evidence, ambiguous pre-existing migration row or backdated event after newer managed activity stops for review instead of replaying history. No new source-of-truth ledger or user-facing tab is created.
+
+**Fixture-only write safety:** `MemoryShadowStore` performs guarded revision equality, one two-sheet state replacement and exact post-write readback. Injected commit failure leaves both sheets unchanged; injected readback corruption is rolled back in memory. This demonstrates logic only: Google Sheets has different concurrency and atomicity guarantees, and the future live adapter must independently prove its backup, write/readback, partial failure recovery and protected-tab parity before any production use.
+
+**Verification:** Phase 4 fixture tests in `tests/capital_lineage/test_shadow_processor.py` cover BUY, SELL, mixed-origin partial reduction, losses/zero proceeds, unavailable funding, duplicate Source IDs, deterministic noop, changed/backdated events, account/currency/ledger mismatch, failed write and readback tamper recovery. The offline CI workflow also continues to run Phase 2 and 3 regressions, with no network providers or Sheet credentials.
+
+**Remaining gates:** Phase 4 is implemented only as an **isolated processor prototype**. Real Google Sheets read/write wiring, trusted evidence parsing, account/currency cash activity validation, timestamp normalization, and production persistence are **not implemented or activated**. Continue Phase 5 isolated acceptance/fixture coverage and a separately authorized end-to-end dry run before any production on-demand write. Phase 6 requires explicit activation approval. `auto_trade=false`; `portfolio_mutation=false`.
