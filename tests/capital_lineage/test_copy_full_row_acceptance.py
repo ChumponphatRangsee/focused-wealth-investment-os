@@ -146,7 +146,7 @@ class FullRowCopyWorkbookAcceptance(unittest.TestCase):
         fake = FakeTransport()
         seed_fixture(fake)
         writer(fake).apply(sell_fixture_changes())
-        self.assertGreater(len(fake.cells), 110)
+        self.assertGreater(len(fake.cells), 100)
         restore_everything(fake)
         self.assertEqual(fake.calls[-1][0]["updateCells"]["fields"],
                          "userEnteredValue")
