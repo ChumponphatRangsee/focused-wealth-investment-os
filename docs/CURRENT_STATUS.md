@@ -1,5 +1,14 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Capital Lineage Phase 4 fixture-only processor PR (NOT DEPLOYED)
+
+- **Dependencies merged:** Phase 2 PR #139 and Phase 3 PR #140 are merged into `main`. Only isolated math/tests/docs were merged; no Production Sheets or runtime activation.
+- **Phase 4 source:** `capital_lineage/shadow_processor.py` supports an in-memory read → validate canonical Source ID/account/asset/currency/ledger → calculate BUY/SELL → atomic two-tab fixture write → readback → fixture rollback path. Source ID + digest marker for idempotent no-op; conflicting evidence, backdated trades, missing authoritative accounting or cash proof stop/pending.
+- **Caution:** this is a `MemoryShadowStore` implementation only; no live Google Sheets adapter, independent broker receipt authentication, external flow conversion processor, production atomic/rollback/write-readback capability or automated on-demand trigger. Sales create `QUARANTINED_UNRESOLVED` attribution lots until independently proved settled; nothing is promoted to available cash automatically.
+- **Live production:** current Tracker remains read-only in this phase; existing documented Phase 1 baseline includes 31 Transactions, 27 lots, 24 allocations, no available lots. Core accounting and Shadow checks retain their independent authority.
+- **Safety:** no production accounting/price writes, Supabase objects, Edge, Cron, dashboards or trades; `auto_trade=false`, `portfolio_mutation=false`. Phase 5 acceptance and Phase 6 activation still require their gates and separate production approval.
+
+
 ## 2026-11-30 — Capital Lineage Phase 3 isolated verified-funding policy (STACKED PR; NOT PRODUCTION)
 
 - Phase 2 PR #139 remains **open**, all three of its GitHub CI workflows succeeded. Phase 3 is implemented **as a separate branch stacked on PR #139**, not merged or activated.
