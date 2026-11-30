@@ -157,7 +157,7 @@ Before enabling it:
 
 ## Lean implementation plan (Phases 1–6)
 
-**Status:** Phase 1 PASS; Phase 2 PR #139, Phase 3 PR #140 and Phase 4 PR #141 merged as isolated, non-deployed code. Phase 5 offline acceptance suite is in an open PR; real Production rollback testing explicitly skipped by user. Phase 6 controlled activation remains disabled and needs separate approval.
+**Status:** Phases 1–5 implemented/verified in isolated code, Phase 2–5 merged (#139–#142). Phase 6 **read-only preflight and audit receipt** proposed in a separate PR; real Production recovery drill skipped by user (NOT VERIFIED). There is no live write adapter, no verified new cash-funded trade, and no automatic/Production activation.
 
 **Goal:** after a completed Dime trade is entered in canonical `Transactions`, separately and safely calculate its capital source and update the existing `Holdings` / `Dashboard` attribution views. Do not build another accounting system.
 
@@ -331,3 +331,11 @@ The test suite includes at least 22 Phase 3 cases covering deterministic FIFO, l
 **Critical safety distinction:** the isolated MemoryShadowStore is a simulation; the system still has **no live Google Sheets write adapter**, no authenticated broker settlement/FX ingestion, no independently verified Google Sheets two-tab transactional writes, no tested live Production rollback, and no approved transaction-triggered automation. The absence of a Production recovery drill increases residual risk and remains explicitly logged as `SKIPPED_BY_USER_NOT_VERIFIED`.
 
 **Phase 5 exit scope:** isolated acceptance may pass, but **Production activation acceptance remains BLOCKED** until a separately approved implementation verifies how live writes, backup/readback and failure recovery can be executed safely without modifying canonical accounting. The user skipped the live recovery *drill*, not the requirement to design safe rollback and auditability. No Production writes may be attempted without separate approval. `auto_trade=false`; `portfolio_mutation=false`; Shadow automation remains disabled.
+
+### Phase 6 read-only activation preflight (no Production write)
+
+`capital_lineage/activation_preflight.py` inspects operator-supplied **read-only** snapshots, verifies existing canonical Source ID uniqueness and Data Checks, the independently reported core + Shadow Operational Status, lineage lot/allocation IDs and nonnegative balances. It can optionally invoke Phase 4 on a **cloned in-memory snapshot only** to preview a separately broker-evidenced Dime trade, but always returns `PRODUCTION_ACTIVATION_BLOCKED` with a deterministic minimal SHA-256 audit receipt.
+
+On 2026-11-30, live read-only preflight found **31 unique transactions through SRC-0031, 27 capital lots (0 AVAILABLE, 4 QUARANTINED_UNRESOLVED), 24 allocations, core/Shadow status OK**, and no new qualifying trade/settled-cash evidence. This is a **NO-GO for Production write**, irrespective of whether a synthetic fixture dry-run succeeds.
+
+The live Production recovery drill was **explicitly skipped by the user**, recorded as `SKIPPED_BY_USER_NOT_VERIFIED`. Real Google Sheets two-tab concurrency/atomicity/backup/recovery is not implemented or certified. See `docs/CAPITAL_LINEAGE_PHASE6_RUNBOOK.md` for the detailed manual read-only procedure and gates for any future narrowly authorized live write. No automated trigger or live adapter is added; `auto_trade=false`, `portfolio_mutation=false`.
