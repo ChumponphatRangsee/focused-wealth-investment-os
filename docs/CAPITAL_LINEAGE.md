@@ -157,7 +157,7 @@ Before enabling it:
 
 ## Lean implementation plan (Phases 1–6)
 
-**Status:** Phase 1 baseline PASS; Phase 2 merged PR #139; Phase 3 merged PR #140; Phase 4 isolated on-demand processor implemented on an unmerged PR branch, **without a production Google Sheets adapter**. Phase 5 acceptance and Phase 6 controlled activation remain pending. Shadow automation is disabled.
+**Status:** Phase 1 PASS; Phase 2 PR #139, Phase 3 PR #140 and Phase 4 PR #141 merged as isolated, non-deployed code. Phase 5 offline acceptance suite is in an open PR; real Production rollback testing explicitly skipped by user. Phase 6 controlled activation remains disabled and needs separate approval.
 
 **Goal:** after a completed Dime trade is entered in canonical `Transactions`, separately and safely calculate its capital source and update the existing `Holdings` / `Dashboard` attribution views. Do not build another accounting system.
 
@@ -310,3 +310,24 @@ The test suite includes at least 22 Phase 3 cases covering deterministic FIFO, l
 **Verification:** Phase 4 fixture tests in `tests/capital_lineage/test_shadow_processor.py` cover BUY, SELL, mixed-origin partial reduction, losses/zero proceeds, unavailable funding, duplicate Source IDs, deterministic noop, changed/backdated events, account/currency/ledger mismatch, failed write and readback tamper recovery. The offline CI workflow also continues to run Phase 2 and 3 regressions, with no network providers or Sheet credentials.
 
 **Remaining gates:** Phase 4 is implemented only as an **isolated processor prototype**. Real Google Sheets read/write wiring, trusted evidence parsing, account/currency cash activity validation, timestamp normalization, and production persistence are **not implemented or activated**. Continue Phase 5 isolated acceptance/fixture coverage and a separately authorized end-to-end dry run before any production on-demand write. Phase 6 requires explicit activation approval. `auto_trade=false`; `portfolio_mutation=false`.
+
+### Phase 5 — Isolated end-to-end acceptance and explicit Production recovery waiver (2026-11-30)
+
+**User scope decision:** skip **testing recovery of actual data on the live Production workbook**. This is a waiver of the **live recovery drill only**, **not** evidence that actual Google Sheets rollback/concurrency safeguards have been verified and **not** permission to activate Production writes. The live workbook stays strictly read-only in Phase 5.
+
+**Offline acceptance suite:** `tests/capital_lineage/test_phase5_acceptance.py` exercises the already merged Phase 2–4 pure math and on-demand `MemoryShadowStore`. Ten independent end-to-end fixture checks cover the eight acceptance requirements from the original plan:
+
+1. Independently evidenced deposit + BUY; an otherwise identical BUY without cash-lot proof returns `SHADOW_UPDATE_PENDING`.
+2. Profitable mixed-origin SELL returns quarantined principal/profit; a later BUY remains pending until a **separately evidenced broker settlement is simulated in memory**; only then can the fixture allocate with the original source classes and source assets intact.
+3. Partial SELL then full SELL closes the position's invested THB/native exposure without creating spendable cash.
+4. Loss and zero-proceeds SELL cannot create fictitious principal or profit.
+5. Same Dime source/Source ID replay is an exact no-op; changed source evidence stops for review.
+6. Account and USD/USDT mismatch, FX mismatch or inconsistent ledger stops or remains pending, with no shadow writes.
+7. Insufficient independently verified cash after a simulated withdrawal leaves the Shadow tables unchanged.
+8. Backdated or inconsistent-quantity corrections stop for review.
+9. Fixture-only injected write failure and corrupted readback both leave the **memory snapshot** unchanged; this **does not** certify actual Google Sheets rollback.
+10. Phase 5 confirms native and THB attribution conservation and no mutation of canonical accounting fields in the fixture.
+
+**Critical safety distinction:** the isolated MemoryShadowStore is a simulation; the system still has **no live Google Sheets write adapter**, no authenticated broker settlement/FX ingestion, no independently verified Google Sheets two-tab transactional writes, no tested live Production rollback, and no approved transaction-triggered automation. The absence of a Production recovery drill increases residual risk and remains explicitly logged as `SKIPPED_BY_USER_NOT_VERIFIED`.
+
+**Phase 5 exit scope:** isolated acceptance may pass, but **Production activation acceptance remains BLOCKED** until a separately approved implementation verifies how live writes, backup/readback and failure recovery can be executed safely without modifying canonical accounting. The user skipped the live recovery *drill*, not the requirement to design safe rollback and auditability. No Production writes may be attempted without separate approval. `auto_trade=false`; `portfolio_mutation=false`; Shadow automation remains disabled.

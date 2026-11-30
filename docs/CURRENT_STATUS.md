@@ -1,5 +1,14 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Capital Lineage Phase 5 isolated acceptance; live recovery drill SKIPPED BY USER
+
+- Phase 2 PR #139, Phase 3 PR #140 and Phase 4 PR #141 were merged into GitHub `main` with all corresponding isolated CI passing. No production processor or on-demand Google Sheets write adapter was deployed.
+- Phase 5 adds 10 end-to-end `MemoryShadowStore` acceptance cases (evidenced contribution + BUY, sale → quarantined returned principal/profit → independently simulated settlement → BUY, partial/full SELL, losses, repeat idempotency, cross-account/currency/FX, withdrawal cash shortfall, backdated correction, injection of write/readback failure, and canonical accounting immutability).
+- **Explicit user waiver:** skip the **real Production workbook recovery test**. Record as `SKIPPED_BY_USER_NOT_VERIFIED`; it is not a passing test and does not establish safe real-Google-Sheets rollback, atomic multi-tab updates or concurrent processing.
+- **Release gate:** implementation of a live adapter, independent broker evidence authentication, precise timestamp normalization, safe production backup/recovery design and separate activation approval are still required before ANY live Capital Lineage writes. Phase 5 is offline-only and cannot satisfy Production readiness. No new Supabase, Cron, Edge, tables, broker orders or Google Sheets accounting writes.
+- `auto_trade=false`, `portfolio_mutation=false`, Shadow Automation OFF.
+
+
 ## 2026-11-30 — Capital Lineage Phase 4 fixture-only processor PR (NOT DEPLOYED)
 
 - **Dependencies merged:** Phase 2 PR #139 and Phase 3 PR #140 are merged into `main`. Only isolated math/tests/docs were merged; no Production Sheets or runtime activation.
