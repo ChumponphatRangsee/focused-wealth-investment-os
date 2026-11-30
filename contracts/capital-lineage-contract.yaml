@@ -236,6 +236,39 @@ copy_only_google_sheets_writer:
   production_write_allowed: false
   automatic_activation: false
 
+copy_full_row_rehearsal:
+  target: OWNER_ONLY_PRIVATE_GOOGLE_SHEETS_COPY
+  scope: SYNTHETIC_NOT_AUTHENTICATED_DIME_TRADES
+  live_production_changed: false
+  buy:
+    full_lot_rows: 2
+    full_allocation_rows: 2
+    total_native_usd: 90
+    thb_attribution: 3150
+    exact_typed_cell_readback: PASS
+  proportional_sell:
+    fraction_of_disposed_basis: 0.25
+    surviving_invested_usd: 67.5
+    surviving_thb_attribution: 2362.50
+    returned_lots: 3
+    returned_native_usd: 27.5
+    returned_thb_attribution: 962.50
+    newly_returned_lot_status: QUARANTINED_UNRESOLVED
+  conflict_test:
+    mode: SEQUENTIAL_STALE_PREIMAGE_INJECTION
+    stale_followon_write: REFUSED
+    real_concurrent_server_compare_and_swap: NOT_VERIFIED
+  rollback:
+    restored_complete_lot_rows: 5
+    restored_complete_allocation_rows: 2
+    full_row_typed_preimages: PASS
+    source_parity_six_ranges: PASS
+    actual_production_recovery: SKIPPED_BY_USER_NOT_VERIFIED
+  implementation:
+    phase4_to_connected_google_sheets_pipeline: NOT_WIRED
+    independent_broker_trade_and_settlement_authentication: NOT_IMPLEMENTED
+    production_activation: BLOCKED
+
 historical_migration:
   mode: evidence_first
   ambiguous_funding: LEGACY_UNKNOWN

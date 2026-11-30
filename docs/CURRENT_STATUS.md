@@ -1,5 +1,15 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Capital Lineage full-row copy-only integration rehearsal PASS (NOT PRODUCTION)
+
+- Reused the existing owner-only private copy of Investment Portfolio Tracker. **No Production writes.** Verified no data/formula cells existed in `_Capital Lots!A40:Q44` or `_Capital Allocations!A40:P41` before the drill.
+- Connected Google Sheets **synthetic full-row** BUY write succeeded (2 lot rows + 2 allocation rows; 90 USD, ฿3,150), followed by a **25% partial SELL** (surviving 67.5 USD/฿2,362.50; 3 returned/profit lots totaling 27.5 USD/฿962.50, all `QUARANTINED_UNRESOLVED`). Exact typed cell readbacks passed.
+- Sequential stale-preimage conflict injection was detected; no stale write was attempted. This does NOT prove true concurrent Google Sheets compare-and-swap.
+- **All 7 copied fixture rows restored to their initial blank state.** Postflight copy vs Production exact match **6/6** for canonical Transactions, Holdings, Performance, both lineage tables (including the fixture rows), and Checks. Formats/validation preserved.
+- Repeatable nine-case `test_copy_full_row_acceptance.py` covers row-level BUY/SELL, proportion and conservation, recovery after partial write, idempotent no-op, stale preimage, unknown third-party edit, non-finite values, and no invented `AVAILABLE` cash; offline CI required.
+- **NO-GO unchanged:** this does not wire the Phase 4 processor to real Google Sheets, authenticate Dime broker evidence or prove atomic server-side CAS/recovery. No new verified production trade; actual Production recovery drill `SKIPPED_BY_USER_NOT_VERIFIED`. `auto_trade=false`, `portfolio_mutation=false`; Shadow Automation OFF.
+
+
 ## 2026-11-30 — Capital Lineage COPY-ONLY Sheets adapter and private copy rollback rehearsal (NOT ACTIVATED)
 
 - **New code:** `capital_lineage/copy_only_sheet_writer.py` is a dependency-injected, code-level **copy-only** Google Sheets `updateCells` writer for the existing `_Capital Lots` and `_Capital Allocations` tab data ranges. It checks copied workbook title/ID, sheet IDs, typed exact `userEnteredValue` preimages twice, target readback and protected-fingerprint parity; on known partial failure restores only expected values and stops on unexpected concurrent edits. No live Production adapter or automatic trigger.
