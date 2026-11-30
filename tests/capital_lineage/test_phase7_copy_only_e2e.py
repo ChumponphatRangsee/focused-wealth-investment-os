@@ -75,6 +75,7 @@ def tables_from_state(state, *, date_serial=False, checks=OK_CHECKS):
 
 def seeded_fake_for_plan(plan):
     fake = FakeTransport()
+    fake.protected = plan.expected_protected_fingerprint
     for item in plan.changes:
         if item.before is not None:
             fake.cells[item.cell] = item.before
@@ -259,7 +260,20 @@ class Phase7E2ETests(unittest.TestCase):
         self.assertEqual(p.status, COPY_PENDING)
         self.assertEqual(p.reason,"NO_POSTED_TRADE_SELECTED")
 
-    def test_15_copy_only_writer_never_accepts_production_id(self):
+    def test_15_protected_canonical_revision_changed_between_plan_and_write(self):
+        e, proofs, cash, snap = buy_fixture()
+        plan = prepare_copy_only_e2e(
+            tables_from_state(snap), e, screenshot(e),
+            receipt_verifier=fake_verifier,
+            proven_cash_lots=proofs, broker_cash=cash)
+        fake = seeded_fake_for_plan(plan)
+        fake.protected = "CANONICAL_CHANGED_AFTER_PREVIEW"
+        from capital_lineage.copy_only_e2e import E2EStop
+        with self.assertRaisesRegex(E2EStop, "STALE_PROTECTED_CANONICAL_SNAPSHOT"):
+            apply_prepared_copy_plan(plan, writer(fake))
+        self.assertEqual(fake.calls, [])
+
+    def test_16_copy_only_writer_never_accepts_production_id(self):
         e, proofs, cash, snap = buy_fixture()
         p = prepare_copy_only_e2e(tables_from_state(snap), e, screenshot(e),
                                   receipt_verifier=fake_verifier,
