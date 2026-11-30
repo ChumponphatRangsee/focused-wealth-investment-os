@@ -48,17 +48,26 @@ class FakeIndependentBroker:
 
 def data():
     event, lots, cash, snapshot = buy_fixture()
+    # Existing Phase 4 fixture omits price; seed a coherent quote-currency
+    # execution price solely in this synthetic test table.
+    raw = tables_from_state(snapshot)
+    rows = list(raw.transactions)
+    price_idx = rows[0].index("Price")
+    posted = list(rows[1])
+    posted[price_idx] = 30
+    rows[1] = tuple(posted)
+    raw = replace(raw, transactions=tuple(rows))
     image = ImageTradeFields(
         event.execution_evidence_id, "TTWO", "BUY", D("3"),
-        D("10"), "USD", D("0"), "Quote Currency", "Best",
+        D("30"), "USD", D("0"), "Quote Currency", "Best",
         event.executed_at,
     )
     broker = BrokerExecution(
         event.execution_evidence_id, "TEST-BROKER-BEST", "TTWO",
-        "BUY", D("3"), D("10"), "USD", D("0"),
+        "BUY", D("3"), D("30"), "USD", D("0"),
         "Quote Currency", event.executed_at, D("35"), D("90"),
     )
-    return tables_from_state(snapshot), ImageReader(image), FakeIndependentBroker(
+    return raw, ImageReader(image), FakeIndependentBroker(
         broker, BrokerFunding(cash, lots)
     )
 
@@ -133,7 +142,7 @@ class DimeIntakeTests(unittest.TestCase):
         t, ir, br = data()
         ir.fields = replace(ir.fields, quantity=D("33"))
         self.assertEqual(run(t, ir, br).reason, "BROKER_QUANTITY_MISMATCH")
-        ir.fields = replace(ir.fields, quantity=D("3"), price=D("11"))
+        ir.fields = replace(ir.fields, quantity=D("3"), price=D("31"))
         self.assertEqual(run(t, ir, br).reason, "BROKER_PRICE_MISMATCH")
 
     def test_08_broker_fee_and_fx_reconciled_against_ledger(self):
@@ -181,14 +190,21 @@ class DimeIntakeTests(unittest.TestCase):
     def test_14_no_cash_source_inferred_from_sell(self):
         event, state = sell_fixture()
         t = tables_from_state(state)
+        rows = list(t.transactions)
+        header = rows[0]
+        posted = list(rows[1])
+        posted[header.index("Price")] = 1.2
+        posted[header.index("Fee")] = 0.5
+        rows[1] = tuple(posted)
+        t = replace(t, transactions=tuple(rows))
         img = ImageTradeFields(
             event.execution_evidence_id, "TTWO", "SELL", D("25"),
-            D("10"), "USD", D("0"), "Quote Currency", "Best",
+            D("1.2"), "USD", D("0.5"), "Quote Currency", "Best",
             event.executed_at,
         )
         broker_receipt = BrokerExecution(
             event.execution_evidence_id, "TEST-BROKER-BEST", "TTWO",
-            "SELL", D("25"), D("10"), "USD", D("0"),
+            "SELL", D("25"), D("1.2"), "USD", D("0.5"),
             "Quote Currency", event.executed_at, D("30"), D("29.5"),
         )
         broker = FakeIndependentBroker(broker_receipt)
