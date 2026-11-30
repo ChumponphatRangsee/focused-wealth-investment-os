@@ -39,6 +39,7 @@ class FakeSheetsService:
     """In-memory approximation of Google Sheets v4 gridData responses."""
     def __init__(self):
         self.values = {}
+        self.rich_cells = {}
         self.protected_value = "stable_protected_snapshot"
         self.title = "Capital Lineage COPY-ONLY fake private workbook"
         self.calls = []
@@ -73,10 +74,11 @@ class FakeSheetsService:
                 else:
                     tab, row, col = coordinates(a1)
                     cell = self.values.get((tab, row, col))
+                    rich = self.rich_cells.get((tab, row, col))
+                    actual = (rich if rich is not None else
+                              ({} if cell is None else {"userEnteredValue": cell}))
                     block = {"startRow": row, "startColumn": col,
-                             "rowData": [{"values": [
-                                 {} if cell is None else {"userEnteredValue": cell}
-                             ]}]}
+                             "rowData": [{"values": [actual]}]}
                 record = output.setdefault(tab, {
                     "properties": {"title": tab, "sheetId": SHEETS[tab]},
                     "data": [],
@@ -220,6 +222,18 @@ class GoogleSheetsTransportTests(unittest.TestCase):
         self.assertFalse(hasattr(transport, "compare_and_swap"))
         self.assertEqual(transport.copy_id, COPY_ID)
         self.assertNotEqual(transport.production_id, transport.copy_id)
+
+
+    def test_10_existing_rich_chip_target_fail_closed(self):
+        api = FakeSheetsService()
+        transport = new_transport(api)
+        api.rich_cells[(LOTS, 4, 0)] = {
+            "userEnteredValue": {"stringValue": "@"},
+            "chipRuns": [{"startIndex": 0, "chip": {"personProperties": {}}}],
+        }
+        with self.assertRaisesRegex(CopyScopeError, "RICH_CHIP"):
+            transport.read_user_values(COPY_ID, (CellRef(LOTS, 4, 0),))
+        self.assertFalse(api.write_calls)
 
 
 if __name__ == "__main__":
