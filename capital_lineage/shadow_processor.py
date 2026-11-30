@@ -377,6 +377,8 @@ def _build_sell(event, trade, lots, allocs, stamp):
         lot_id = "CL-RETURN-" + hashlib.sha256(
             (event.source_id + "|" + disposed.allocation_id).encode("utf-8")
         ).hexdigest()[:20].upper()
+        if any(x.get("Lot ID") == lot_id for x in lots):
+            raise _Stop("GENERATED_LOT_ID_COLLISION")
         lots.append(_new_lot(lot_id, event, trade, disposed.origin_class,
                              disposed.origin_asset, disposed.lot_id,
                              disposed.returned_principal_native,
@@ -385,6 +387,8 @@ def _build_sell(event, trade, lots, allocs, stamp):
     if result.realized_profit_native > 0:
         profit_id = "CL-PROFIT-" + hashlib.sha256(
             event.source_id.encode("utf-8")).hexdigest()[:20].upper()
+        if any(x.get("Lot ID") == profit_id for x in lots):
+            raise _Stop("GENERATED_LOT_ID_COLLISION")
         lots.append(_new_lot(profit_id, event, trade, "REALIZED_PROFIT", trade.asset, None,
                              result.realized_profit_native,
                              result.realized_profit_native * trade.sell_fx_thb_per_native,
