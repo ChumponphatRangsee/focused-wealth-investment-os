@@ -264,4 +264,6 @@ PYTHONPATH=. python -m unittest discover -s tests/capital_lineage -p 'test_*.py'
 
 **Preflight:** live Tracker read-only verification confirms the Phase 1 structure (31 canonical transactions, 27 lots, 24 allocations, core and Shadow checks OK, Best ฿10,000 confirmed external event counted once rather than as a second `ALL` contribution). The two internal engine sheets still appear visible in live metadata; Phase 2 intentionally does not alter their visibility.
 
+**Postflight (live read-only):** compared live workbook against the actual Phase 1 backup; exact cell-value equality confirmed for `Transactions!A4:V35`, `Holdings!A4:F20`, `Performance!A8:E64`, `_Capital Lots!A4:Q31` and `_Capital Allocations!A4:P28`. All five comparisons PASS. No production Sheet writes were performed.
+
 **Exit:** Phase 2 isolated-calculation acceptance PASS. Phase 3 allocation policy, Phase 4 on-demand processing/write-readback, Phase 5 acceptance suite and Phase 6 controlled activation **remain NOT IMPLEMENTED**. No canonical Transactions, Holdings quantities/Cost Basis/P&L, Performance, prices, Supabase, Cron, execution settings or Shadow Automation are modified. `auto_trade=false` and `portfolio_mutation=false`.
