@@ -283,6 +283,7 @@ phase7_copy_only_e2e:
     - exact_timezone_aware_execution_receipt
     - independent_external_broker_receipt_verifier
     - buy_native_cash_account_fx_and_settlement_evidence
+    - immutable_canonical_fingerprint_recheck_before_copy_write
   date:
     google_sheet_serial_calendar_conversion: IMPLEMENTED_DATE_ONLY
     infer_intraday_execution_time: forbidden
