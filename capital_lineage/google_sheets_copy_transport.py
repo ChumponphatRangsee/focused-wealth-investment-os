@@ -24,7 +24,7 @@ PROTECTED = (
 )
 GRID_FIELDS = (
     "sheets(properties(sheetId,title),"
-    "data(startRow,startColumn,rowData(values(userEnteredValue))))"
+    "data(startRow,startColumn,rowData(values(userEnteredValue,chipRuns,textFormatRuns))))"
 )
 
 
@@ -127,6 +127,8 @@ class GoogleSheetsV4CopyTransport:
                             key = (tab, r0 + ridx, c0 + cidx)
                             if key in found:
                                 raise CopyScopeError("DUPLICATE_GRID_CELL")
+                            if value.get("chipRuns") or value.get("textFormatRuns"):
+                                raise CopyScopeError("RICH_CHIP_OR_FORMATTED_CELL_NOT_SAFE_TO_OVERWRITE")
                             found[key] = value.get("userEnteredValue")
         return tuple(found.get((x.tab, x.row, x.col)) for x in refs)
 
