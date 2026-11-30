@@ -157,7 +157,7 @@ Before enabling it:
 
 ## Lean implementation plan (Phases 1–6)
 
-**Status:** Phase 1 read-only baseline PASS; Phase 2 isolated proportional SELL calculation implemented/tested on a PR branch. Phases 3–6 are pending. Future Shadow automation remains disabled and needs separate activation approval.
+**Status:** Phase 1 baseline PASS; Phase 2 implemented in PR #139 (not yet merged); Phase 3 evidence-gated deterministic allocation proposed in a stacked PR with offline tests. Phases 4–6 not implemented. Shadow automation remains disabled and requires separate approval.
 
 **Goal:** after a completed Dime trade is entered in canonical `Transactions`, separately and safely calculate its capital source and update the existing `Holdings` / `Dashboard` attribution views. Do not build another accounting system.
 
@@ -267,3 +267,28 @@ PYTHONPATH=. python -m unittest discover -s tests/capital_lineage -p 'test_*.py'
 **Postflight (live read-only):** compared live workbook against the actual Phase 1 backup; exact cell-value equality confirmed for `Transactions!A4:V35`, `Holdings!A4:F20`, `Performance!A8:E64`, `_Capital Lots!A4:Q31` and `_Capital Allocations!A4:P28`. All five comparisons PASS. No production Sheet writes were performed.
 
 **Exit:** Phase 2 isolated-calculation acceptance PASS. Phase 3 allocation policy, Phase 4 on-demand processing/write-readback, Phase 5 acceptance suite and Phase 6 controlled activation **remain NOT IMPLEMENTED**. No canonical Transactions, Holdings quantities/Cost Basis/P&L, Performance, prices, Supabase, Cron, execution settings or Shadow Automation are modified. `auto_trade=false` and `portfolio_mutation=false`.
+
+### Phase 3 implementation — evidence-gated funding allocation (ISOLATED PREVIEW ONLY)
+
+**Scope:** `capital_lineage/funding_allocation.py` is a pure standard-library `Decimal` BUY funding preview, stacked on Phase 2 PR #139. No live Sheet, broker, database, Supabase or scheduled calls. It does **not** produce or persist `AVAILABLE` lots and does not prove a broker's actual cash-selection choice.
+
+**One consumption rule:** for a single canonical BUY, prefer independently evidenced **exact-amount trade-to-trade links**. For any remaining BUY requirement, allocate independently verified, non-quarantined available lots **FIFO by precise UTC availability timestamp, then ascending Lot ID**. A replay with identical inputs deterministically gives the same preview. Allocations are all-or-nothing: any shortfall or uncertain proof returns `SHADOW_UPDATE_PENDING` with **zero** funding allocations.
+
+**Preconditions for a successful `SHADOW_PREVIEW_ONLY`:**
+1. The canonical BUY source ID, account, asset, native currency, **net native amount including fees**, Cost Basis Change THB, BUY execution FX and precise timezone-aware trade timestamp are known; native cost × FX must reconcile to the workbook's Cost Basis Change within ฿0.05.
+2. A *separately verified broker cash position*, matched to the same account and native currency, proves sufficient usable funds **immediately before the BUY**. The cash activity chain must be independently reconciled through the BUY time; a stale cash balance alone does not qualify. The module consumes a trusted `PreBuyCashEvidence` receipt **but cannot authenticate it itself**. Phase 4 must verify it against source documents and external evidence before calling the calculator; setting `verified=True` in a fixture is not proof.
+3. Each consumed lot must have `AVAILABLE` status **plus** independent source provenance (settled sale, confirmed deposit, confirmed income, or verified legacy broker cash), available timestamp, nonnegative native remaining balance and a valid origin class. An invested or `QUARANTINED_UNRESOLVED` lot is ineligible. New/Fresh Capital cannot be inferred from a BUY or merely from a historical positive daily `Performance` value.
+4. Converted source cash (e.g. THB → USD) requires a verified currency-conversion receipt; never assume the native denomination from a THB `Performance` row. Other accounts' lots and USD vs USDT do not mix.
+5. The confirmed pre-BUY cash amount and the independently evidenced eligible lot balances must **each** cover the entire BUY requirement. Any explicit link with missing evidence, bad amount or unavailable lot fails closed rather than being silently replaced by FIFO.
+
+**Consumption semantics:** exact linked allocations first; FIFO the remainder; cap each lot at its available native remaining amount, never exceed the independently verified account cash balance, and allocate canonical BUY THB Cost Basis proportionally for **reporting only** (final slice takes the arithmetic residual). Input values are never mutated. New remaining-lot numbers are preview data, **not** independently verified available cash and not persisted idempotent balances. Persisted Source ID replays, intervening activity checks, same-day chronological conflicts, withdrawal handling and atomic write/readback remain the work of Phase 4/5.
+
+**Live evidence gate on 2026-11-30:** the Tracker contains 31 Transactions, 27 lots, 24 allocations, **zero existing AVAILABLE lots** and 4 quarantined unresolved CRWD lots. The Best ฿10,000 `Performance` event is dated but does not by itself establish a timestamped broker USD conversion or current spendable cash. No Phase 3 live BUY can therefore be declared fundable from this snapshot. All actual live Shadow mutations remain disabled.
+
+**Offline verification:**
+```bash
+PYTHONPATH=. python -m unittest discover -s tests/capital_lineage -p 'test_*.py' -v
+```
+The test suite includes at least 22 Phase 3 cases covering deterministic FIFO, linked-funding precedence, account/currency boundaries, USD/USDT isolation, source/FX conversion proof, stale/ambiguous date-only inputs, quarantined lots, withdrawal-caused shortfall, duplicate IDs, negative balances, atomic failure, deterministic repeats and future replay limits. GitHub Actions runs these **with** the Phase 2 regression tests and no external dependencies.
+
+**Exit gate:** Phase 3 pure calculation policy is implemented in isolated code; GitHub checks must pass and the PR must be reviewed before considering Phase 3 merged. Phase 4–6 are not implemented, and none of this is Production automation approval.
