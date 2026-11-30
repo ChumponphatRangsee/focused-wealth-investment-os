@@ -157,7 +157,7 @@ Before enabling it:
 
 ## Lean implementation plan (Phases 1–6)
 
-**Status:** staged implementation plan merged 2026-11-30; Phase 1 read-only baseline verified below. Future Shadow automation is still disabled and requires separate activation approval.
+**Status:** Phase 1 read-only baseline PASS; Phase 2 isolated proportional SELL calculation implemented/tested on a PR branch. Phases 3–6 are pending. Future Shadow automation remains disabled and needs separate activation approval.
 
 **Goal:** after a completed Dime trade is entered in canonical `Transactions`, separately and safely calculate its capital source and update the existing `Holdings` / `Dashboard` attribution views. Do not build another accounting system.
 
@@ -235,3 +235,33 @@ Run these scenarios against an isolated workbook copy / fixtures before any live
 - **UI note:** the two engine sheets currently report as *visible* in workbook metadata despite the hidden-surface design. No change was made during this read-only Phase 1 review; resolve separately if normal UI should keep them hidden.
 
 **Phase 1 exit:** PASS for baseline capture and architecture/input readiness. **Next:** Phase 2 isolated partial-SELL calculations, then Phase 3 deterministic verified-cash funding rules. No production processing enabled.
+
+### Phase 2 implementation receipt — 2026-11-30 (ISOLATED / OFFLINE PASS)
+
+**Scope:** `capital_lineage/partial_sell.py` is a pure standard-library `Decimal` calculation. It has no Google Sheets/Supabase/broker adapters, no production writes, no usable cash-balance state, and no transaction-triggered execution. Only a `SHADOW_PREVIEW_ONLY` result is returned; it is **not** permission to mark any lot `AVAILABLE`.
+
+**Inputs (all pre-SELL, same account/asset/native currency):**
+
+- Authoritative `Transactions` values: sold quantity, disposed Cost Basis THB, net cash flow THB, Realized P&L THB, execution FX; plus confirmed pre-SELL quantity and Cost Basis THB.
+- Explicit native net proceeds, after any fees. When the fee is explicitly native-denominated, an optional gross/fee pair is checked against net; THB or differently denominated fees stay handled by the canonical net cash flow, not guessed or converted by this module.
+- Existing invested `_Capital Allocations` remaining native and THB attribution by origin class and original source asset. Legacy/Unknown is preserved, never upgraded into Fresh Capital.
+
+**Rule:** use ledger disposed-basis fraction (consistent with weighted-average quantity disposal) to reduce each invested origin's THB attribution and native invested exposure. Distribute returned principal across the disposed origin mix in proportion to disposed **THB basis**, retaining each original origin class and source asset. A positive **ledger-reconciled THB** realized P&L becomes a distinct profit preview attributed to the sold asset. Under losses, only net proceeds are returned and they haircut each origin proportionally; the lost basis is not recreated.
+
+**FX treatment:** convert principal and profit to **SELL native currency** at that transaction's verified FX. The canonical ledger's THB Realized P&L may include currency movement; do not substitute a naive native cost difference for the ledger result. Verify `net_native × sell_fx ≈ net_cash_flow_thb` and `net_cash_flow_thb - disposed_basis_thb ≈ realized_pnl_thb` before calculating. The exact reconciliation difference `net_cash_flow_thb - disposed_basis_thb` determines the split, avoiding artificial tiny profit within the allowed rounding tolerance. Inputs from different accounts or native currencies, quantity/basis mismatches, duplicate allocation IDs, missing origin exposure, negative balances, invalid fee pairs, and small basis overdraws all fail closed.
+
+**Rounding:** `Decimal` with 36-digit local precision; THB equality checks allow **฿0.05** and native conservation / optional native gross-fee reconciliation allow **0.00001 native units**. The final origin receives arithmetic residuals rather than rounding each slice independently. A tolerated discrepancy does not authorize negative invested balances or fabricated cash.
+
+**Offline verification:**
+
+```bash
+PYTHONPATH=. python -m unittest discover -s tests/capital_lineage -p 'test_*.py' -v
+```
+
+- **13/13 PASS** against exact branch-source files, including mixed-origin partial SELL, profitable full SELL, loss and zero proceeds, native fees, FX-only THB gain, USD/USDT isolation, deterministic order, overdraw and invalid-input rejection.
+- Synthetic mixed-origin example: pre-basis ฿3,000 (20% New / 60% NVDA Profit / 20% Old), SELL 25/100 units, disposed basis ฿750, net USD 29.50 after USD 0.50 fee at FX 30 → returned principal **USD 25** (USD 5 New / 15 Profit-origin / 5 Old), **USD 4.50 new TTWO profit**, remaining invested basis **฿2,250**. No external contribution is inferred.
+- Frozen canonical `SRC-0030` check: net USD 481.30, disposed basis ฿9,051.649328406555, Realized P&L ฿7,132.785121593446, pre-quantity 12.3056061 → remaining quantity 10.3056061, remaining basis ฿46,641.36626694375; source attribution for the test is explicitly synthetic `LEGACY_UNKNOWN`, not a claim of new cash.
+
+**Preflight:** live Tracker read-only verification confirms the Phase 1 structure (31 canonical transactions, 27 lots, 24 allocations, core and Shadow checks OK, Best ฿10,000 confirmed external event counted once rather than as a second `ALL` contribution). The two internal engine sheets still appear visible in live metadata; Phase 2 intentionally does not alter their visibility.
+
+**Exit:** Phase 2 isolated-calculation acceptance PASS. Phase 3 allocation policy, Phase 4 on-demand processing/write-readback, Phase 5 acceptance suite and Phase 6 controlled activation **remain NOT IMPLEMENTED**. No canonical Transactions, Holdings quantities/Cost Basis/P&L, Performance, prices, Supabase, Cron, execution settings or Shadow Automation are modified. `auto_trade=false` and `portfolio_mutation=false`.
