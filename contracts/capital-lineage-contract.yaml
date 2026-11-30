@@ -1,8 +1,8 @@
 contract:
-  id: CAPITAL-LINEAGE-CONTRACT-1.1.0
-  document_version: "1.1.0"
+  id: CAPITAL-LINEAGE-CONTRACT-1.1.1
+  document_version: "1.1.1"
   title: Capital Lineage & Rebalance Attribution
-  date: "2026-11-20"
+  date: "2026-11-30"
   timezone: Asia/Bangkok
   status: shadow_mode_reuse_first_ui_automation_not_enabled
   auto_trade: false
@@ -95,6 +95,39 @@ accounting_rules:
     preserve_proportional_origin_mix: true
   double_allocation_forbidden: true
   negative_lot_balance_forbidden: true
+
+funding_allocation_policy:
+  phase: 3
+  state: ISOLATED_SHADOW_PREVIEW_ONLY_NOT_DEPLOYED
+  allowed_operation: calculate_verified_buy_funding_preview
+  source_of_truth: verified_same_account_same_native_currency_cash_lots
+  order:
+    - independently_evidenced_trade_to_trade_links_exact_amount_first
+    - utc_available_at_ascending_then_lot_id_ascending_fifo
+  proof_requirements:
+    - independently_verified_pre_buy_broker_cash_evidence
+    - reconciled_account_activity_through_buy_timestamp
+    - exact_timezone_aware_cash_lot_and_buy_timestamps
+    - individually_evidenced_cash_lot_provenance
+    - cash_lot_status_AVAILABLE_and_not_quarantined
+    - explicit_conversion_receipt_for_cross_currency
+    - verified_cash_at_least_buy_requirement_in_native_currency
+    - sum_of_evidenced_eligible_cash_lots_at_least_buy_requirement
+  prohibited_inferences:
+    - buy_implies_external_deposit
+    - sell_implies_settled_available_cash
+    - performance_daily_aggregate_proves_intraday_order
+    - all_account_row_is_second_contribution
+    - retired_or_quarantined_lot_is_available
+    - phase2_sell_preview_is_spendable_cash
+    - operator_supplied_verified_flag_alone_is_authenticated_broker_evidence
+  native_currency_boundary: strict_same_account_and_currency
+  thb_reporting: proportional_canonical_buy_cost_basis_attribution
+  allocation_atomicity: all_or_nothing
+  insufficient_or_ambiguous_evidence: SHADOW_UPDATE_PENDING
+  successful_result: SHADOW_PREVIEW_ONLY
+  persistence_or_source_id_idempotency: PHASE_4_NOT_IMPLEMENTED
+  shadow_automation_enabled: false
 
 historical_migration:
   mode: evidence_first

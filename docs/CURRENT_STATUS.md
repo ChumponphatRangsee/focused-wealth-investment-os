@@ -1,5 +1,14 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Capital Lineage Phase 3 isolated verified-funding policy (STACKED PR; NOT PRODUCTION)
+
+- Phase 2 PR #139 remains **open**, all three of its GitHub CI workflows succeeded. Phase 3 is implemented **as a separate branch stacked on PR #139**, not merged or activated.
+- Offline-only `capital_lineage/funding_allocation.py`: independently evidenced exact-amount source links first, then verified available same-account/native-currency cash lots in UTC-timestamp/Lot-ID FIFO order. All-or-nothing pending for missing/ambiguous cash, unverified chronology, missing conversion proof, invalid source origin, duplicate IDs, shortfall or cross-account/currency links.
+- Actual live Tracker readback: 31 canonical transactions, 27 capital lots, 24 allocations, **0 AVAILABLE lots**, 4 quarantined historical CRWD lots, core and Shadow Checks OK. `Performance` Best ฿10,000 external contribution is documented, but the date alone does not certify intraday USD conversion, settlement or available cash.
+- Local fixtures demonstrate the policy, but the calculator does **not** authenticate supplied cash receipts or persist attribution; before any live Phase 4 call the processor must independently establish account/currency, time and activity reconciled evidence, then verify Source ID idempotency and readback. No live cash is claimed.
+- No Google Sheet production edits, accounting/price mutations, new Supabase objects, Cron, Edge, dashboards or trade execution. `auto_trade=false`; `portfolio_mutation=false`; Shadow automation disabled. Phase 4–6 pending explicit later gates.
+
+
 ## 2026-11-30 — Capital Lineage Phase 2 Partial SELL isolated calculation PASS (PR only, NOT DEPLOYED)
 
 - **Live read-only preflight:** latest main @ `34eda59f19a2655b274b5fcb0d5bf565b9369cac` (Phase 1 PR #138); authoritative `docs/CAPITAL_LINEAGE.md`, `contracts/capital-lineage-contract.yaml`, `docs/CURRENT_STATUS.md` and price-only guard documents were read. Live Investment Portfolio Tracker retains **31** Transactions, **27** capital lots, **24** allocations, **15 Open / 1 Closed** holdings, both core/Shadow Checks **OK** and the explicitly evidenced Best **฿10,000** external flow (the `ALL` summary is not counted again).
