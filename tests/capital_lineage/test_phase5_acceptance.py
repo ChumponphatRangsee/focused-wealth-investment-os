@@ -87,7 +87,8 @@ class Phase5Acceptance(unittest.TestCase):
                     lot_id=row["Lot ID"], account="Best", currency="USD",
                     origin_class=row["Origin Class"], origin_asset=row["Origin Asset"],
                     remaining_native=D(row["Native Amount Remaining"]),
-                    status="AVAILABLE", available_at="2026-11-30T16:40:00+07:00",
+                    status="AVAILABLE",
+                    available_at=f"2026-11-30T16:{40 + len(proofs):02d}:00+07:00",
                     source_kind="BROKER_SETTLED_SALE",
                     source_evidence_id="BROKER-SETTLEMENT-" + row["Lot ID"]))
             settled.append(row)
