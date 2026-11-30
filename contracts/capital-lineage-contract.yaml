@@ -129,6 +129,29 @@ funding_allocation_policy:
   persistence_or_source_id_idempotency: PHASE_4_NOT_IMPLEMENTED
   shadow_automation_enabled: false
 
+isolated_shadow_processor:
+  phase: 4
+  code_state: ISOLATED_FIXTURE_ONLY_NOT_DEPLOYED
+  adapter: MemoryShadowStore_only
+  production_google_sheets_adapter: NOT_IMPLEMENTED
+  automatic_processing: false
+  supported_shadow_previews: [BUY, SELL]
+  canonical_source_id_exactly_once: required
+  canonical_account_currency_action_quantity_cost_basis_pnl_consistency: required
+  exact_broker_execution_timestamp_and_receipt: required
+  sheet_serial_date_normalization: NOT_IMPLEMENTED_FAIL_CLOSED
+  source_id_idempotency: fingerprint_marker_in_existing_lineage_notes
+  on_duplicate_unchanged: ISOLATED_IDEMPOTENT_NOOP
+  on_changed_or_backdated: STOP_FOR_REVIEW
+  buy_funding: requires_phase3_verifiable_available_cash
+  sell_returned_principal_and_profit_status: QUARANTINED_UNRESOLVED
+  fixture_atomicity: two_lineage_tabs_one_in_memory_commit
+  fixture_postwrite_readback: required
+  fixture_rollback_on_mismatch: required
+  production_write_rollback_and_concurrency: PHASE_5_VERIFICATION_PENDING
+  edit_canonical_transactions_or_holdings_or_performance: forbidden
+  activation: SEPARATE_APPROVAL_REQUIRED
+
 historical_migration:
   mode: evidence_first
   ambiguous_funding: LEGACY_UNKNOWN
