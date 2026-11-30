@@ -128,7 +128,7 @@ def calculate_partial_sell(sell: CanonicalSell, origins: tuple[InvestedOrigin, .
             raise LineageCalculationError("SELL identity/account/asset/currency required")
         if before <= 0 or sold <= 0 or sold > before or basis <= 0 or fx <= 0:
             raise LineageCalculationError("Invalid pre-SELL quantity/basis, sold quantity or FX")
-        if not (0 < disposed <= basis + THB_TOLERANCE) or native < 0 or net_thb < 0:
+        if not (0 < disposed <= basis) or native < 0 or net_thb < 0:
             raise LineageCalculationError("Invalid disposal basis or net proceeds")
         _close(disposed, basis * sold / before, THB_TOLERANCE, "weighted-average disposal")
         _close(native * fx, net_thb, THB_TOLERANCE, "native proceeds/THB FX")
@@ -161,12 +161,15 @@ def calculate_partial_sell(sell: CanonicalSell, origins: tuple[InvestedOrigin, .
             if source_native < 0 or source_thb < 0:
                 raise LineageCalculationError("Negative invested origin balance")
             origin_amounts.append((origin, source_native, source_thb))
-        _close(sum((t for _, _, t in origin_amounts), Decimal(0)), basis,
-               THB_TOLERANCE, "pre-SELL invested origin basis")
+        origin_total_thb = sum((t for _, _, t in origin_amounts), Decimal(0))
+        _close(origin_total_thb, basis, THB_TOLERANCE, "pre-SELL invested origin basis")
+        if disposed > origin_total_thb:
+            raise LineageCalculationError("Disposed basis overdraws invested origins")
 
         # Native cash may be different from invested native due to buy/sell FX.
         # Ledger THB attribution takes precedence over a naive native gain.
-        profit_thb = max(pnl, Decimal(0))
+        reconciled_pnl_thb = net_thb - disposed
+        profit_thb = max(reconciled_pnl_thb, Decimal(0))
         principal_thb = net_thb - profit_thb
         if principal_thb < 0:
             raise LineageCalculationError("Profit exceeds net proceeds")
@@ -181,10 +184,10 @@ def calculate_partial_sell(sell: CanonicalSell, origins: tuple[InvestedOrigin, .
         for i, (origin, invested_native, invested_thb) in enumerate(origin_amounts):
             last = i == len(origin_amounts) - 1
             removed_basis = (disposed - removed_basis_running if last else
-                             disposed * invested_thb / sum(x[2] for x in origin_amounts))
+                             disposed * invested_thb / origin_total_thb)
             removed_basis_running += removed_basis
             remaining_basis = invested_thb - removed_basis
-            if remaining_basis < -THB_TOLERANCE:
+            if remaining_basis < 0:
                 raise LineageCalculationError("Disposition overdraws invested basis")
             removed_native = invested_native * (disposed / basis)
             remaining_native = invested_native - removed_native
@@ -214,5 +217,5 @@ def calculate_partial_sell(sell: CanonicalSell, origins: tuple[InvestedOrigin, .
             basis_remaining_thb=basis - disposed, net_proceeds_native=native,
             returned_principal_native=principal_native, realized_profit_native=profit_native,
             realized_profit_origin_asset=sell.asset if profit_native > 0 else None,
-            realized_loss_thb=max(-pnl, Decimal(0)), dispositions=tuple(dispositions),
+            realized_loss_thb=max(-reconciled_pnl_thb, Decimal(0)), dispositions=tuple(dispositions),
         )
