@@ -1,0 +1,21 @@
+name: Capital Lineage Phase 2 (offline tests)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  shadow-sell-math:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run offline Phase 2 proportional SELL tests
+        run: PYTHONPATH=. python -m unittest discover -s tests/capital_lineage -p 'test_*.py' -v

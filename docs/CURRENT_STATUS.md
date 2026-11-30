@@ -1,5 +1,14 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-11-30 — Capital Lineage Phase 2 Partial SELL isolated calculation PASS (PR only, NOT DEPLOYED)
+
+- **Live read-only preflight:** latest main @ `34eda59f19a2655b274b5fcb0d5bf565b9369cac` (Phase 1 PR #138); authoritative `docs/CAPITAL_LINEAGE.md`, `contracts/capital-lineage-contract.yaml`, `docs/CURRENT_STATUS.md` and price-only guard documents were read. Live Investment Portfolio Tracker retains **31** Transactions, **27** capital lots, **24** allocations, **15 Open / 1 Closed** holdings, both core/Shadow Checks **OK** and the explicitly evidenced Best **฿10,000** external flow (the `ALL` summary is not counted again).
+- **Implementation:** `capital_lineage/partial_sell.py` is a pure offline `Decimal` function: proportional mixed-origin reduction by disposed Cost Basis, returned inherited principal preserving origin classes and origin assets, separate new realized-profit preview attributed to the sold asset, loss haircut based on actual net proceeds, fees via canonical net ledger cash, validated same-account/native-currency FX conservation. Never infer Fresh Capital or available cash. Output is `SHADOW_PREVIEW_ONLY`.
+- **Offline test evidence:** `PYTHONPATH=. python -m unittest discover -s tests/capital_lineage -p 'test_*.py' -v` **13/13 PASS**, including partial/full SELL, mixed origins, profit/loss/zero proceeds, native fees, FX-only THB gain, USD vs USDT boundary, invalid/missing inputs and `SRC-0030` historical ledger fixture. The PR includes a limited offline-only GitHub Actions unit-test workflow; this is not a trade or lineage processor trigger.
+- **Safety:** no production Google Sheet write, Supabase schema/table/Edge Function/Cron mutation, broker trading, new dashboard, price-service change, or accounting formula change. Existing `Transactions`, `Holdings` quantity/basis/P&L, `Performance` and market-price path remain authoritative. `auto_trade=false`; `portfolio_mutation=false`; Shadow Automation disabled.
+- **Next:** Phase 3 independently-evidenced, deterministic cash-lot funding allocation policy; Phase 4 processing, Phase 5 end-to-end acceptance and Phase 6 controlled activation all remain unimplemented. Production activation requires separate explicit approval.
+
+
 ## 2026-11-20 — Capital Lineage v1 Shadow Mode implemented in Investment Portfolio Tracker (NOT AUTOMATED)
 
 - **Scope:** added Capital Lineage & Rebalance Attribution v1 as an analytical layer over the canonical Google Sheet `Transactions` ledger. Existing Holdings quantity, Cost Basis, Realized/Unrealized P&L, Performance history, market prices, FWIOS workers/Cron, and trading settings remain authoritative and unchanged.
