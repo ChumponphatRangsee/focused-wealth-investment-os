@@ -4,7 +4,7 @@ import unittest
 
 from capital_lineage.copy_only_sheet_writer import (
     LOTS, ALLOCATIONS, CellRef, CellChange, CopyOnlyLineageWriter,
-    CopyScopeError, WRITE_PASS,
+    CopyScopeError, WRITE_PASS, RESTORED, RecoveryUnverifiedError,
 )
 from capital_lineage.google_sheets_copy_transport import (
     GoogleSheetsV4CopyTransport, PROTECTED,
@@ -44,6 +44,8 @@ class FakeSheetsService:
         self.title = "Capital Lineage COPY-ONLY fake private workbook"
         self.calls = []
         self.write_calls = []
+        self.partial_failure_once = False
+        self.external_conflict_once = False
 
     def spreadsheets(self):
         return self
@@ -100,6 +102,12 @@ class FakeSheetsService:
                     self.values.pop(key, None)
                 else:
                     self.values[key] = value
+                if self.partial_failure_once:
+                    self.partial_failure_once = False
+                    raise RuntimeError("synthetic timeout after first cell")
+                if self.external_conflict_once:
+                    self.external_conflict_once = False
+                    self.values[key] = {"stringValue": "THIRD_PARTY_CHANGED_COPY_CELL"}
             return {"replies": [{} for _ in kwargs["body"]["requests"]]}
         return Request(response)
 
@@ -224,7 +232,38 @@ class GoogleSheetsTransportTests(unittest.TestCase):
         self.assertNotEqual(transport.production_id, transport.copy_id)
 
 
-    def test_10_existing_rich_chip_target_fail_closed(self):
+    def test_10_partial_api_failure_restores_only_expected_preimages(self):
+        api = FakeSheetsService()
+        transport = new_transport(api)
+        writer = CopyOnlyLineageWriter(
+            transport, workbook_copy_id=COPY_ID, production_id=PROD_ID)
+        first = CellChange(CellRef(LOTS, 4, 16), None,
+                           {"stringValue": "synthetic lot note"})
+        second = CellChange(CellRef(ALLOCATIONS, 4, 15), None,
+                            {"stringValue": "synthetic allocation note"})
+        api.partial_failure_once = True
+        result = writer.apply((first, second))
+        self.assertEqual(result.status, RESTORED)
+        self.assertEqual(result.production_writes, 0)
+        self.assertEqual(transport.read_user_values(
+            COPY_ID, (first.cell, second.cell)), (None, None))
+        self.assertEqual(len(api.write_calls), 2)
+
+    def test_11_unknown_external_change_refuses_blind_rollback(self):
+        api = FakeSheetsService()
+        transport = new_transport(api)
+        writer = CopyOnlyLineageWriter(
+            transport, workbook_copy_id=COPY_ID, production_id=PROD_ID)
+        change = CellChange(CellRef(LOTS, 4, 16), None,
+                            {"stringValue": "synthetic generated note"})
+        api.external_conflict_once = True
+        with self.assertRaisesRegex(RecoveryUnverifiedError, "CONCURRENT_OR_UNKNOWN"):
+            writer.apply((change,))
+        self.assertEqual(api.values[(LOTS, 4, 16)],
+                         {"stringValue": "THIRD_PARTY_CHANGED_COPY_CELL"})
+        self.assertEqual(len(api.write_calls), 1)
+
+    def test_12_existing_rich_chip_target_fail_closed(self):
         api = FakeSheetsService()
         transport = new_transport(api)
         api.rich_cells[(LOTS, 4, 0)] = {
