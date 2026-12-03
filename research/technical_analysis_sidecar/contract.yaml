@@ -1,0 +1,43 @@
+contract_id: FWIOS-TA-SIDECAR-DRAFT-0.1
+status: OFFLINE_CANDIDATE_NOT_DEPLOYED
+base_main: 4741418118f395fe8207cb9e8ccfa4bdc8784416
+supabase_project: ysjbmeukwbfnxnwqchuq
+function_slug: technical-analysis-sidecar-v1
+function_id: 4c35ee58-2160-4053-a1f0-a21236e4a9bf
+execution: manual_only
+http_method: POST
+verify_jwt_required: true
+secret_name: FWIOS_TA_PROBE_TOKEN
+secret_header: x-fwios-probe-token
+assets: [BTC, ETH, XRP, SOL, DOGE, HBAR]
+timeframes: [1W, 1D, 4H]
+quote_currency: USDT
+market: SPOT
+providers: [bybit, okx]
+provider_policy: full_asset_fallback_no_mixing
+minimum_closed_bars: 200
+target_closed_bars: 600
+warmup_below_target: indicators_only_no_provisional_classification
+maximum_pages_per_timeframe: 4
+page_limits: {bybit: 1000, okx: 300}
+maximum_concurrent_assets: 2
+request_interval_ms_per_invocation: 180
+request_timeout_ms: 8000
+request_deadline_ms: 100000
+retry_http_429_5xx_or_known_provider_rate_limit: 1
+indicator_seed: SMA
+rsi_smoothing: Wilder
+flat_rsi: 50
+macd_periods: [12, 26, 9]
+original_mtf_v02: NOT_RECOVERED
+canonical_market_state: DATA_INCOMPLETE
+provisional_classifier: descriptive-mtf-draft-0.1
+production_activation: false
+auto_trade: false
+portfolio_mutation: false
+database_mutation: false
+cron_mutation: false
+canonical_price_pipeline_mutation: false
+capital_lineage_mutation: false
+shadow_automation: OFF
+capital_lineage_production_activation: BLOCKED
