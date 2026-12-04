@@ -56,3 +56,38 @@ canonical_price_pipeline_mutation: false
 capital_lineage_mutation: false
 shadow_automation: OFF
 capital_lineage_production_activation: BLOCKED
+
+provenance:
+  version: ta-provenance-v1
+  dataset_serialization: ta-ohlcv-json-f64-v1
+  digest_algorithm: SHA-256
+  digest_scope: validated_normalized_closed_candles_only
+  canonical_encoding: UTF-8_ECMAScript_JSON_fixed_positional_arrays
+  canonical_header: [serialization_version, provider, instrument, base_currency, quote_currency, market_type, timeframe]
+  canonical_row: [timestamp_epoch_ms, open, high, low, close, volume]
+  timestamp_order: ascending
+  numeric_representation: IEEE754_binary64_ECMAScript_JSON_number_serialization
+  volume_unit: base_currency
+  negative_zero: canonical_zero
+  excludes: [forming_candles, collection_time, snapshot_time, pagination_boundaries, raw_response_bytes]
+  invalid_dataset_fingerprint: null
+  raw_response_digest: not_computed_distinct_from_normalized_fingerprint
+  analysis_id_version: ta-analysis-sha256-v1
+  analysis_id_scope: selected_asset_all_three_validated_timeframes
+  analysis_id_fields: [analysis_id_version, serialization_version, provider, instrument, base_currency, quote_currency, market_type, ordered_timeframe_fingerprints, engine_version, ordered_calculation_configuration]
+  analysis_id_failed_gate: null
+  configuration_version: ta-config-v1
+  response:
+    envelope: [provenance_contract_version, indicator_configuration, reproducibility]
+    asset: [analysis_id, selection_provenance, provider_provenance]
+    frame: [provenance, first_open, last_close, closed_bars, status, reasons, warmup_status, target_600_met, ema200_seed_weight, pages, history_exhausted]
+    frame_provenance: [market_source, dataset_fingerprint, serialization_version, hash_algorithm, temporal, minimum_history_met, indicator_engine_version, indicator_config_version]
+    market_source: [provider, provider_hostname, instrument, base_currency, quote_currency, market_type, timeframe, source_api_endpoint]
+    temporal: [exchange_snapshot_at, collected_at, last_open, timeframe_duration_ms, utc_alignment, freshness_status]
+    failed_collection_provenance: null
+  timestamp_format: ISO8601_UTC
+  persistent_dataset_archive: false
+  reproducibility: CONDITIONAL_ON_ORIGINAL_NORMALIZED_DATASET
+  permanent_reproducibility: NOT_VERIFIED
+  authentication_or_transport_proof: false
+  raw_ohlcv_in_response: false

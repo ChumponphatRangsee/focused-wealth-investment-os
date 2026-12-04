@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import {TF,ASSETS,boundary,parsePage,quality,indicators,indicatorsFromBars,atr,INDICATOR_VERSION,rsi,parseClock,validateInstrument,provisional} from './engine.ts';import {Client,handler,analyzeAsset} from './sidecar.ts';
+import {TF,ASSETS,boundary,parsePage,quality,indicators,indicatorsFromBars,atr,INDICATOR_VERSION,rsi,parseClock,validateInstrument,provisional,datasetFingerprint,deterministicAnalysisId,INDICATOR_CONFIG} from './engine.ts';import {Client,handler,analyzeAsset} from './sidecar.ts';
 const now=Date.parse('2026-12-03T09:33:59Z'),tf='4H',step=TF[tf][0],b=boundary(tf,now), secret='fixture-only-secret-32-characters-long';
 const row=(t,c=100)=>[String(t),String(c),String(c+1),String(c-1),String(c),'1','100'];const by=(rows,symbol='BTCUSDT')=>({retCode:0,result:{category:'spot',symbol,list:rows}});const ok=(rows)=>({code:'0',data:rows});
 const data=(n,frame=tf)=>Array.from({length:n},(_,i)=>({t:boundary(frame,now)-(n-i)*TF[frame][0],o:100+i,h:101+i,l:99+i,c:100+i,v:1,closed:true}));
@@ -53,3 +53,79 @@ test('six-asset handler read-only envelope',async()=>{const {fetcher}=mock();let
 test('retry exhaustion fails closed',async()=>{let n=0;const c=client(async()=>{n++;return new Response('',{status:429})});await assert.rejects(c.request('bybit','/v5/market/time'),/HTTP_429/);assert.equal(n,2)});
 test('one primary timeframe fails -> entire asset re-fetched',async()=>{const {fetcher,calls}=mock();const x=await analyzeAsset(client(async(u,...args)=>{if(new URL(u).hostname.includes('bybit')&&new URL(u).searchParams.get('interval')==='D')return new Response('',{status:400});return fetcher(u,...args)}),'BTC');assert.equal(x.exchange,'okx');assert.equal(x.frames.length,3);assert.equal(x.provider_attempts[0].status,'DATA_INCOMPLETE');assert.equal(new Set(calls.filter(u=>u.hostname.includes('okx')&&u.searchParams.has('bar')).map(u=>u.searchParams.get('bar'))).size,3)});
 test('no provider calls beyond deadline',async()=>{let n=0;const c=new Client(async()=>{n++;return response({})},now+100,()=>now,async()=>{});await assert.rejects(c.request('okx','/api/v5/public/time'),/DEADLINE/);assert.equal(n,0)});
+
+test('DP fingerprint golden SHA-256 canonical bytes',async()=>{
+ const bars=[{t:0,o:100,h:101,l:99,c:100,v:1,closed:true},{t:14400000,o:101,h:102,l:100,c:101,v:2,closed:true}];
+ assert.equal(await datasetFingerprint('bybit','BTC',tf,bars),'0ac0a7f4e74ac95eb3bb7aadf98e6b2265379bc22fde7a8f8090f68ccab66932');
+});
+test('DP stable fingerprint despite order and fresh object identities',async()=>{
+ const bars=data(600),h=await datasetFingerprint('bybit','BTC',tf,bars);
+ assert.equal(await datasetFingerprint('bybit','BTC',tf,bars.map(x=>({...x})).reverse()),h);
+ assert.equal(bars[0].t,data(600)[0].t);
+});
+test('DP every OHLCV modification changes hash',async()=>{
+ const bars=data(600),h=await datasetFingerprint('bybit','BTC',tf,bars);
+ for(const key of ['o','h','l','c','v']){
+  const copy=bars.map(x=>({...x}));copy[20][key]+=0.25;
+  assert.notEqual(await datasetFingerprint('bybit','BTC',tf,copy),h,key);
+ }
+ assert.notEqual(await datasetFingerprint('bybit','BTC',tf,bars.slice(1)),h);
+ assert.notEqual(await datasetFingerprint('bybit','BTC',tf,bars.map(x=>({...x,t:x.t-step}))),h);
+});
+test('DP identity binds exchange, asset and timeframe',async()=>{
+ const bars=data(600),h=await datasetFingerprint('bybit','BTC',tf,bars);
+ assert.notEqual(await datasetFingerprint('okx','BTC',tf,bars),h);
+ assert.notEqual(await datasetFingerprint('bybit','ETH',tf,bars),h);
+ const single=[{t:0,o:100,h:101,l:99,c:100,v:1,closed:true}];
+ assert.notEqual(await datasetFingerprint('bybit','BTC','1D',single),await datasetFingerprint('bybit','BTC','4H',single));
+});
+test('DP forming bar excluded from fingerprint and actual collection',async()=>{
+ const bars=data(600),forming={...bars.at(-1),t:b,closed:false};
+ assert.equal(await datasetFingerprint('bybit','BTC',tf,[...bars,forming]),await datasetFingerprint('bybit','BTC',tf,bars));
+ const {fetcher}=mock();const c=client(fetcher),first=await c.collect('bybit','BTC',tf,now);
+ const altered=client(async(...args)=>{const response=await fetcher(...args);if(!new URL(args[0]).pathname.endsWith('/kline'))return response;const x=await response.json();for(const r of x.result.list)if(Number(r[0])===b){r[2]='100000';r[5]='9999'}return new Response(JSON.stringify(x))});
+ const second=await altered.collect('bybit','BTC',tf,now);
+ assert.equal(first.provenance.dataset_fingerprint,second.provenance.dataset_fingerprint);assert.deepEqual(first.indicators,second.indicators);
+});
+test('DP rejects invalid normalized data',async()=>{
+ const bars=data(200);
+ await assert.rejects(datasetFingerprint('bybit','BTC',tf,[...bars,bars[0]]),/INVALID/);
+ await assert.rejects(datasetFingerprint('bybit','BTC',tf,bars.map((x,i)=>i===1?{...x,v:NaN}:x)),/INVALID/);
+ await assert.rejects(datasetFingerprint('bybit','BTC',tf,[]),/EMPTY/);
+});
+test('DP repeated indicators exactly identical and reference tolerance retained',()=>{
+ const bars=data(600);assert.deepEqual(indicatorsFromBars(bars),indicatorsFromBars(bars.map(x=>({...x}))));
+ assert.ok(Math.abs(indicatorsFromBars(ref.bars).atr14-ref.expected_atr14)<1e-9);
+});
+test('DP deterministic analysis ID includes configuration and engine version',async()=>{
+ const frames=await Promise.all(Object.keys(TF).map(async tf=>({tf,dataset_fingerprint:await datasetFingerprint('bybit','BTC',tf,data(600,tf))})));
+ const id=await deterministicAnalysisId('bybit','BTC',frames);
+ assert.match(id,/^ta-analysis-sha256-v1:[a-f0-9]{64}$/);
+ assert.equal(await deterministicAnalysisId('bybit','BTC',[...frames].reverse()),id);
+ assert.notEqual(await deterministicAnalysisId('bybit','BTC',frames,'other-engine'),id);
+ assert.notEqual(await deterministicAnalysisId('bybit','BTC',frames,INDICATOR_VERSION,{...INDICATOR_CONFIG,version:'other-config'}),id);
+ assert.notEqual(await deterministicAnalysisId('bybit','BTC',frames,INDICATOR_VERSION,{...INDICATOR_CONFIG,atr_period:15}),id);
+ assert.notEqual(await deterministicAnalysisId('bybit','BTC',frames.map((x,i)=>i===0?{...x,dataset_fingerprint:'a'.repeat(64)}:x)),id);
+ await assert.rejects(deterministicAnalysisId('bybit','BTC',frames.slice(1)),/INVALID/);
+});
+test('DP selected frames carry source temporal and quality provenance',async()=>{
+ const {fetcher}=mock({weekly:282});const x=await analyzeAsset(client(fetcher),'BTC');
+ assert.ok(x.analysis_id);assert.equal(x.selection_provenance.selected_provider,'bybit');assert.equal(x.selection_provenance.fallback_used,false);
+ for(const f of x.frames){
+  const p=f.provenance;assert.match(p.dataset_fingerprint,/^[a-f0-9]{64}$/);assert.equal(p.market_source.instrument,'BTCUSDT');assert.equal(p.market_source.provider_hostname,'api.bybit.com');assert.equal(p.market_source.source_api_endpoint,'https://api.bybit.com/v5/market/kline');
+  assert.equal(p.market_source.timeframe,f.tf);assert.equal(p.temporal.exchange_snapshot_at,new Date(now).toISOString());assert.equal(p.temporal.collected_at,new Date(now).toISOString());assert.equal(p.temporal.timeframe_duration_ms,TF[f.tf][0]);assert.equal(Date.parse(f.last_close)-Date.parse(p.temporal.last_open),TF[f.tf][0]);assert.equal(p.temporal.freshness_status,'LATEST_CLOSED_PRESENT');assert.equal(p.minimum_history_met,true);assert.equal(p.indicator_engine_version,INDICATOR_VERSION);
+  assert.equal('bars' in f,false);
+ }
+ assert.equal(x.frames[0].warmup_status,'LIMITED');assert.equal(x.provisional_market_state,null);
+ const y=await analyzeAsset(client(fetcher),'BTC');assert.equal(y.analysis_id,x.analysis_id);
+});
+test('DP fallback no mixing and failed gates have no analysis identity',async()=>{
+ const x=await analyzeAsset(client(mock({failBy:true}).fetcher),'BTC');
+ assert.equal(x.selection_provenance.fallback_used,true);assert.ok(x.analysis_id);assert.ok(x.frames.every(f=>f.provenance.market_source.provider==='okx'));
+ const y=await analyzeAsset(client(mock({failBy:true,failOk:true}).fetcher),'BTC');
+ assert.equal(y.analysis_id,null);assert.equal(y.selection_provenance.selected_provider,null);assert.equal(y.selection_provenance.fallback_attempted,true);
+});
+test('DP invalid dataset does not receive calculation fingerprint',async()=>{
+ const x=await client(mock({weekly:199}).fetcher).collect('bybit','BTC','1W',now);
+ assert.equal(x.status,'DATA_INCOMPLETE');assert.equal(x.provenance.dataset_fingerprint,null);assert.equal(x.provenance.minimum_history_met,false);assert.equal(x.indicators,null);
+});

@@ -66,3 +66,51 @@ export function indicatorsFromBars(bars:Bar[]){
 export type Indicators=ReturnType<typeof indicators>;
 // Newly authored descriptive draft; NOT original MTF v0.2.
 export function provisional(m:Record<Tf,Indicators>){const a=Object.values(m);if(a.every(x=>x.close>x.ema200&&x.ema20>x.ema50&&x.ema50>x.ema200&&x.rsi14>=50&&x.macd_histogram>=0))return 'BULLISH';if(a.every(x=>x.close<x.ema200&&x.ema20<x.ema50&&x.ema50<x.ema200&&x.rsi14<=50&&x.macd_histogram<=0))return 'BEARISH';if(m['1W'].close<m['1W'].ema200&&[m['1D'],m['4H']].every(x=>x.close>x.ema20&&x.rsi14>50&&x.macd_histogram>0))return 'RECOVERY';return 'NEUTRAL'}
+
+ // Phase 5.7.5: content identity only; not a signature, archive or transport proof.
+export const DATASET_SERIALIZATION_VERSION='ta-ohlcv-json-f64-v1';
+export const ANALYSIS_ID_VERSION='ta-analysis-sha256-v1';
+export const INDICATOR_CONFIG_VERSION='ta-config-v1';
+export const PROVISIONAL_VERSION='descriptive-mtf-draft-0.1';
+export const INDICATOR_CONFIG=Object.freeze({
+ version:INDICATOR_CONFIG_VERSION,ema_periods:Object.freeze([20,50,200]),rsi_period:14,
+ macd_periods:Object.freeze([12,26,9]),atr_period:14,seed_method:'SMA',
+ ema_smoothing:'2/(n+1)',rsi_smoothing:'Wilder',atr_smoothing:'Wilder',
+ atr_first_true_range:'high_minus_low',flat_rsi:50,precision:'IEEE-754 binary64 unrounded',
+ minimum_closed_bars:MIN,target_closed_bars:TARGET,provisional_framework:PROVISIONAL_VERSION
+});
+export function marketIdentity(p:Provider,a:Asset){
+ return {provider:p,instrument:instrument(p,a),base_currency:a,quote_currency:'USDT',market_type:'SPOT'} as const;
+}
+export async function sha256Hex(value:string):Promise<string>{
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
+ return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+}
+export async function datasetFingerprint(p:Provider,a:Asset,tf:Tf,input:readonly Bar[]):Promise<string>{
+ const [step,anchor]=TF[tf],rows=input.filter(x=>x.closed===true).sort((x,y)=>x.t-y.t);
+ if(!rows.length)fail('EMPTY_FINGERPRINT_DATASET');
+ for(let i=0;i<rows.length;i++){
+  const {t,o,h,l,c,v}=rows[i];
+  if(!Number.isSafeInteger(t)||t<0||(t-anchor)%step!==0||(i>0&&t-rows[i-1].t!==step)||
+   ![o,h,l,c,v].every(Number.isFinite)||Math.min(o,h,l,c)<=0||v<0||h<Math.max(o,l,c)||l>Math.min(o,c))fail('INVALID_FINGERPRINT_DATASET');
+ }
+ // Fixed positional arrays; ECMAScript JSON number serialization (including -0 -> 0).
+ return sha256Hex(JSON.stringify([DATASET_SERIALIZATION_VERSION,p,instrument(p,a),a,'USDT','SPOT',tf,
+  rows.map(({t,o,h,l,c,v})=>[t,o,h,l,c,v])]));
+}
+export type FrameFingerprint={tf:Tf;dataset_fingerprint:string};
+export type IndicatorConfig=typeof INDICATOR_CONFIG;
+export async function deterministicAnalysisId(p:Provider,a:Asset,frames:readonly FrameFingerprint[],
+ engineVersion:string=INDICATOR_VERSION,config:IndicatorConfig=INDICATOR_CONFIG):Promise<string>{
+ const ordered=(Object.keys(TF) as Tf[]).map(tf=>{
+  const matches=frames.filter(x=>x.tf===tf);
+  if(matches.length!==1||!/^[a-f0-9]{64}$/.test(matches[0].dataset_fingerprint))fail('INVALID_ANALYSIS_FINGERPRINTS');
+  return [tf,matches[0].dataset_fingerprint];
+ });
+ if(frames.length!==ordered.length)fail('INVALID_ANALYSIS_FINGERPRINTS');
+ const c=config;
+ const configuration=[c.version,c.ema_periods,c.rsi_period,c.macd_periods,c.atr_period,c.seed_method,c.ema_smoothing,
+  c.rsi_smoothing,c.atr_smoothing,c.atr_first_true_range,c.flat_rsi,c.precision,c.minimum_closed_bars,c.target_closed_bars,c.provisional_framework];
+ return ANALYSIS_ID_VERSION+':'+await sha256Hex(JSON.stringify([ANALYSIS_ID_VERSION,DATASET_SERIALIZATION_VERSION,
+  p,instrument(p,a),a,'USDT','SPOT',ordered,engineVersion,configuration]));
+}
