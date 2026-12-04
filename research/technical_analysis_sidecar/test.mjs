@@ -194,3 +194,87 @@ test('OM no valid selected analysis returns not verified',async()=>{
  const a=await analyzeAsset(client(mock({failBy:true,failOk:true}).fetcher),'BTC');const w={workspaceId:'fixture',version:1,panes:[]};
  const v=await verifyChartConsistency(a,w,w,[],new Date(now).toISOString());assert.equal(v.status,'NOT_VERIFIED');assert.equal(v.chart_annotations_allowed,false);
 });
+
+import {collectManualAnalysisEvidence,verifyAnalysisInputs,assessVisualization} from './visualization_layer.ts';
+async function vizFixture(opts={},n=179){
+ const {analysis,inputs}=await collectManualAnalysisEvidence('BTC',mock(opts).fetcher,()=>now,async()=>{});
+ const workspace={workspaceId:'free',version:27,panes:[{chartIndex:0,exchange:analysis.exchange==='okx'?'OKEX':'BYBIT_SPOT',symbol:analysis.instrument,interval:'4h'},{chartIndex:1,exchange:analysis.exchange==='okx'?'OKEX':'BYBIT_SPOT',symbol:analysis.instrument,interval:'1d'}]};
+ const stamp=new Date(now).toISOString();
+ const evidence=workspace.panes.map(p=>({...p,workspaceId:'free',workspaceVersion:27,capturedAt:stamp,source:'LIVE_CHART_READ',replay:false,transformations:[],volumeUnit:'BASE',candles:(inputs.find(x=>x.tf===(p.interval==='4h'?'4H':'1D'))?.bars??[]).slice(-(p.interval==='1d'&&n===179?29:n)).map(b=>[b.t,b.o,b.h,b.l,b.c,b.v])}));
+ return {analysis,inputs,workspace,evidence,stamp,verify:(w=workspace,after=w,e=evidence,t=stamp,i=inputs,a=analysis)=>assessVisualization(a,i,w,after,e,t)};
+}
+test('VIZ manual capture reproduces all three exact windows and indicators',async()=>{
+ const x=await vizFixture({weekly:282});const v=await x.verify();
+ assert.equal(v.analysis_integrity.status,'PASS');assert.equal(v.analysis_integrity.canonical_market_state,'DATA_INCOMPLETE');assert.equal(v.analysis_integrity.provisional_market_state,null);
+ assert.deepEqual(v.analysis_integrity.frames.map(f=>f.bars),[282,650,650]);
+ assert.ok(x.inputs.every(x=>Object.isFrozen(x)&&Object.isFrozen(x.bars)&&x.bars.every(Object.isFrozen)));
+});
+test('VIZ free-plan exact partial match is sample only not full MTF or permission',async()=>{
+ const x=await vizFixture();const v=await x.verify();assert.equal(v.visualization.configuration_status,'MATCH');assert.equal(v.visualization.status,'SAMPLE_MATCH_ONLY');
+ assert.deepEqual(v.visualization.frames.map(f=>[f.tf,f.status,f.matched_bars]),[['1W','NOT_DISPLAYED',0],['1D','SAMPLE_MATCH_ONLY',29],['4H','SAMPLE_MATCH_ONLY',179]]);
+ assert.equal(v.full_mtf_chart_parity,'NOT_VERIFIED');assert.equal(v.chart_annotations_allowed,false);
+ assert.equal(v.visualization.indicator_display_parity,'NOT_VERIFIED');
+});
+test('VIZ exact displayed full windows still not all-frame parity',async()=>{
+ const x=await vizFixture({},650);const v=await x.verify();assert.equal(v.visualization.status,'DISPLAYED_WINDOWS_MATCH');assert.equal(v.chart_annotations_allowed,false);assert.equal(v.full_mtf_chart_parity,'NOT_VERIFIED');
+ const old=await verifyChartConsistency(x.analysis,x.workspace,x.workspace,x.evidence,x.stamp);assert.equal(old.status,'FAIL');assert.equal(old.chart_annotations_allowed,false);
+});
+test('VIZ no chart tab is independent of reproduced analysis',async()=>{
+ const x=await vizFixture();const v=await x.verify(x.workspace,x.workspace,[]);assert.equal(v.analysis_integrity.status,'PASS');assert.equal(v.visualization.status,'NOT_VERIFIED');assert.equal(v.chart_annotations_allowed,false);
+});
+test('VIZ unavailable original windows cannot be substituted by chart samples',async()=>{
+ const x=await vizFixture();const v=await x.verify(x.workspace,x.workspace,x.evidence,x.stamp,x.inputs.slice(1));assert.equal(v.analysis_integrity.status,'NOT_VERIFIED');assert.equal(v.visualization.status,'NOT_VERIFIED');
+});
+test('VIZ mutated original OHLCV or indicator output fails reproduction',async()=>{
+ const x=await vizFixture();const i=x.inputs.map((z,j)=>j?z:{...z,bars:z.bars.map((b,k)=>k?b:{...b,v:b.v+1})});assert.equal((await verifyAnalysisInputs(x.analysis,i)).status,'FAIL');
+ const a=structuredClone(x.analysis);a.frames[0].indicators.atr14+=1;assert.equal((await verifyAnalysisInputs(a,x.inputs)).status,'FAIL');
+});
+test('VIZ tampered analysis id or mixed provenance fails reproduction',async()=>{
+ const x=await vizFixture();assert.equal((await verifyAnalysisInputs({...x.analysis,analysis_id:'fake'},x.inputs)).status,'FAIL');
+ const i=x.inputs.map((z,j)=>j?z:{...z,provider:'okx'});assert.equal((await verifyAnalysisInputs(x.analysis,i)).status,'FAIL');
+});
+test('VIZ duplicate or forming original input fails closed',async()=>{
+ const x=await vizFixture();assert.equal((await verifyAnalysisInputs(x.analysis,[...x.inputs,x.inputs[0]])).status,'FAIL');
+ const i=x.inputs.map((z,j)=>j?z:{...z,bars:z.bars.map((b,k)=>k?b:{...b,closed:false})});assert.equal((await verifyAnalysisInputs(x.analysis,i)).status,'FAIL');
+});
+test('VIZ a changed chart close or volume rejects sample matching',async()=>{
+ const x=await vizFixture();for(const field of [4,5]){
+ const e=x.evidence.map((z,j)=>j?z:{...z,candles:z.candles.map((r,k)=>k?r:r.map((v,i)=>i===field?v+0.5:v))});const v=await x.verify(x.workspace,x.workspace,e);assert.equal(v.visualization.status,'FAIL');assert.equal(v.analysis_integrity.status,'PASS');}
+});
+test('VIZ gap duplicate timestamp and latest missing fail closed',async()=>{
+ const x=await vizFixture();for(const alter of [r=>[...r.slice(0,2),...r.slice(3)],r=>[r[0],...r]]){
+ const e=x.evidence.map((z,j)=>j?z:{...z,candles:alter(z.candles)});assert.equal((await x.verify(x.workspace,x.workspace,e)).visualization.status,'FAIL');}
+ const e=x.evidence.map((z,j)=>j?z:{...z,candles:z.candles.slice(0,-1)});assert.equal((await x.verify(x.workspace,x.workspace,e)).visualization.status,'NOT_VERIFIED');
+});
+test('VIZ forming candles excluded but malformed timestamps rejected',async()=>{
+ const x=await vizFixture();const e=x.evidence.map((z,j)=>j?z:{...z,candles:[...z.candles,[boundary('4H',now),100,101,99,100,777]]});
+ assert.equal((await x.verify(x.workspace,x.workspace,e)).visualization.status,'SAMPLE_MATCH_ONLY');
+ e[0].candles.at(-1)[0]+=1;assert.equal((await x.verify(x.workspace,x.workspace,e)).visualization.status,'FAIL');
+});
+test('VIZ no points API, replay, transforms, wrong workspace or volume ambiguity',async()=>{
+ const x=await vizFixture();for(const patch of [{source:'POINTS_API'},{replay:true},{transformations:['USD']},{workspaceVersion:26},{volumeUnit:'UNKNOWN'}]){
+ const e=x.evidence.map((z,j)=>j?z:{...z,...patch});const v=await x.verify(x.workspace,x.workspace,e);assert.notEqual(v.visualization.status,'SAMPLE_MATCH_ONLY');assert.equal(v.chart_annotations_allowed,false);}
+});
+test('VIZ workspace changed or invalid pane profile fails independently',async()=>{
+ const x=await vizFixture();assert.equal((await x.verify(x.workspace,{...x.workspace,version:28})).visualization.status,'FAIL');
+ const w={...x.workspace,panes:x.workspace.panes.map(p=>({...p,chartIndex:0}))};assert.equal((await x.verify(w,w)).visualization.status,'FAIL');
+});
+test('VIZ selected OKX fallback not allowed on Bybit display',async()=>{
+ const x=await vizFixture({failBy:true});assert.ok(x.inputs.every(z=>z.provider==='okx'));assert.equal((await x.verify()).visualization.status,'SAMPLE_MATCH_ONLY');
+ const w={...x.workspace,panes:x.workspace.panes.map(p=>({...p,exchange:'BYBIT_SPOT',symbol:'BTCUSDT'}))};
+ const v=await x.verify(w,w);assert.equal(v.analysis_integrity.status,'PASS');assert.equal(v.visualization.status,'FAIL');
+});
+test('VIZ partial primary attempt discarded after fallback',async()=>{
+ const {fetcher}=mock();const selective=async u=>{const url=new URL(u);if(url.hostname.includes('bybit')&&url.searchParams.get('interval')==='D')return new Response('',{status:400});return fetcher(u)};
+ const x=await collectManualAnalysisEvidence('BTC',selective,()=>now,async()=>{});assert.equal(x.analysis.exchange,'okx');assert.equal(x.inputs.length,3);assert.ok(x.inputs.every(z=>z.provider==='okx'));assert.equal((await verifyAnalysisInputs(x.analysis,x.inputs)).status,'PASS');
+});
+test('VIZ no successful provider yields no transient evidence',async()=>{
+ const x=await collectManualAnalysisEvidence('BTC',mock({failBy:true,failOk:true}).fetcher,()=>now,async()=>{});assert.deepEqual(x.inputs,[]);assert.equal((await verifyAnalysisInputs(x.analysis,x.inputs)).status,'NOT_VERIFIED');
+});
+test('VIZ stale snapshot fails display but not historical reproduction',async()=>{
+ const x=await vizFixture();const v=await x.verify(x.workspace,x.workspace,x.evidence,new Date(now+86400000).toISOString());assert.equal(v.analysis_integrity.status,'PASS');assert.equal(v.visualization.status,'FAIL');
+});
+test('VIZ HTTP handler retains response contract no raw dataset export',async()=>{
+ const req=new Request('https://example.test',{method:'POST',headers:{'x-fwios-probe-token':secret},body:JSON.stringify({assets:['BTC']})});const res=await handler(req,secret,mock().fetcher,()=>now,async()=>{});const a=await res.json();
+ assert.equal(res.status,200);assert.equal('inputs' in a,false);assert.equal('inputs' in a.results[0],false);assert.ok(a.results[0].frames.every(f=>!('bars' in f)&&!('candles' in f)));
+});
