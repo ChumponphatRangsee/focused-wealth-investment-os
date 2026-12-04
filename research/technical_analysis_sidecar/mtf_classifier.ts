@@ -27,7 +27,7 @@ function frameIndicators(tf:Tf,raw:unknown):Frame|null{
  const spread=atr14===0?null:Math.abs(ema20-ema200)/atr14;
  const atrPct=atr14/close*100;
  if((spread!==null&&!Number.isFinite(spread))||!Number.isFinite(atrPct))return null;
- return {tf,trend,momentum,confirmation:trend===momentum?trend:'NEUTRAL',ema_spread_atr:spread,atr_pct:atrPct};
+ return {tf,trend,momentum,confirmation:atr14>0&&trend===momentum?trend:'NEUTRAL',ema_spread_atr:spread,atr_pct:atrPct};
 }
 // This consumes the selected, internally validated provider result only, never chart values or rejected attempts.
 // The analysis_id binds the candidate to existing indicator provenance; no independent authenticity claim.
