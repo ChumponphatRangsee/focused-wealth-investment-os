@@ -130,3 +130,22 @@ visualization_layer:
   original_three_pane_consistency_gate_unchanged: true
   automatic_workspace_switch_or_write: false
   production_activation: false
+
+live_integrity_diagnostic:
+  status: CANDIDATE_NOT_DEPLOYED
+  request: {assets: [BTC], diagnostic: integrity}
+  authentication: existing_JWT_and_probe_token
+  execution: manual_only
+  original_input_capture: transient_selected_provider_only
+  exact_reproduction: existing_verifyAnalysisInputs
+  independent_reference: finite-weighted-sum-sma-v1
+  reference_fixture: existing_independent_pandas_synthetic_reference
+  absolute_tolerance: 1.0e-9
+  result: [PASS, FAIL, NOT_VERIFIED]
+  raw_ohlcv_exported: false
+  raw_ohlcv_persisted: false
+  source_authenticity_certified: false
+  permanent_reproducibility: NOT_VERIFIED
+  openmarket_consistency: NOT_VERIFIED
+  chart_annotations_allowed: false
+  production_activation: false
