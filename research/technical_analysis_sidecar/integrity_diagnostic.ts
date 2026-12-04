@@ -1,5 +1,6 @@
 import {collectManualAnalysisEvidence,verifyAnalysisInputs} from './visualization_layer.ts';
 import {independentIndicators,compareNumerical,REFERENCE_VERSION,ABS_TOLERANCE} from './numerical_reference.ts';
+import type {Asset} from './engine.ts';
 type Evidence=Awaited<ReturnType<typeof collectManualAnalysisEvidence>>;
 export async function verifyNumericalEvidence({analysis,inputs}:Evidence){
  const reproduction=await verifyAnalysisInputs(analysis,inputs);
@@ -18,8 +19,8 @@ export async function verifyNumericalEvidence({analysis,inputs}:Evidence){
   independent_numerical:{status:numerical_status,reference_version:REFERENCE_VERSION,absolute_tolerance:ABS_TOLERANCE,frames},
   scope:'SAME_INVOCATION_NORMALIZED_WINDOWS_NOT_SOURCE_AUTHENTICITY',raw_ohlcv_exported:false,raw_ohlcv_persisted:false,chart_annotations_allowed:false,openmarket_consistency:'NOT_VERIFIED',permanent_reproducibility:'NOT_VERIFIED'};
 }
-export async function runIntegrityDiagnostic(f:typeof fetch,now:()=>number,delay:(ms:number)=>Promise<void>){
- const start=now(),evidence=await collectManualAnalysisEvidence('BTC',f,now,delay);
+export async function runIntegrityDiagnostic(f:typeof fetch,now:()=>number,delay:(ms:number)=>Promise<void>,asset:Asset='BTC'){
+ const start=now(),evidence=await collectManualAnalysisEvidence(asset,f,now,delay);
  const integrity=await verifyNumericalEvidence(evidence);
- return {mode:'MANUAL_BTC_INTEGRITY_DIAGNOSTIC',analysis_timestamp:new Date(start).toISOString(),execution_duration_ms:now()-start,results:[evidence.analysis],integrity,auto_trade:false,portfolio_mutation:false,database_mutation:false,cron_mutation:false,production_activation:false};
+ return {mode:asset==='BTC'?'MANUAL_BTC_INTEGRITY_DIAGNOSTIC':'MANUAL_ASSET_INTEGRITY_DIAGNOSTIC',analysis_timestamp:new Date(start).toISOString(),execution_duration_ms:now()-start,results:[evidence.analysis],integrity,auto_trade:false,portfolio_mutation:false,database_mutation:false,cron_mutation:false,production_activation:false};
 }
