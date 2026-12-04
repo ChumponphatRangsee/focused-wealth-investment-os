@@ -193,3 +193,40 @@ mtf_classification_v03:
   production_activation: false
   auto_trade: false
   portfolio_mutation: false
+
+
+# User-authorized Phase 5.8 warm-up remediation; separate research-only v0.4.
+mtf_adaptive_classification_v04:
+  framework_version: mtf-adaptive-warmup-v0.4
+  response_field: mtf_adaptive_classification
+  status: OFFLINE_RESEARCH_CANDIDATE_NOT_DEPLOYED
+  strict_v03_response_field_unchanged: mtf_classification
+  canonical_market_state: DATA_INCOMPLETE
+  input: internally_selected_validated_same_exchange_spot_1W_1D_4H
+  data_quality_gates: unchanged
+  minimum_closed_bars: 200
+  target_closed_bars: 600
+  limited_weekly:
+    closed_bars_inclusive: [200, 599]
+    require_history_exhausted: true
+    require_history_limit_reached_false: true
+    require_consistent_ema200_seed_weight: true
+    trend: strict_close_ema20_ema50_order_only
+    ema200_used_for_trend: false
+    ema_spread_atr: null
+    weekly_confirmation: NEUTRAL
+    weekly_limited_alignment: descriptive_trend_and_momentum_agreement
+    status: CLASSIFIED_LIMITED_HISTORY
+    confirmation: NO_CONFIRMED_SETUP
+    states: [BULLISH_ALIGNED_LIMITED_WEEKLY, BEARISH_ALIGNED_LIMITED_WEEKLY, BULLISH_TREND_LIMITED_WEEKLY, BEARISH_TREND_LIMITED_WEEKLY, RECOVERY_UNCONFIRMED_LIMITED_WEEKLY, PULLBACK_UNCONFIRMED_LIMITED_WEEKLY, MIXED_OR_NEUTRAL_LIMITED_WEEKLY]
+  daily_and_4h_require_target: true
+  full_history_uses_v03_rules: true
+  momentum_thresholds_unchanged: true
+  invalid_data: DATA_INCOMPLETE
+  indicator_engine_and_analysis_id_unchanged: true
+  predictive_validity: NOT_BACKTESTED
+  live_candidate_validation: NOT_VERIFIED
+  chart_annotations_allowed: false
+  auto_trade: false
+  portfolio_mutation: false
+  production_activation: false
