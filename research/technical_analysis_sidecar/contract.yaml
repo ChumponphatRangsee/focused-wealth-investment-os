@@ -149,3 +149,43 @@ live_integrity_diagnostic:
   openmarket_consistency: NOT_VERIFIED
   chart_annotations_allowed: false
   production_activation: false
+
+
+# Phase 5.7.9 separately authorized 2026-12-04: code-only candidate, not original v0.2.
+phase_5_7_8_a_window_fingerprint_verification: SKIPPED_BY_USER_NOT_VERIFIED
+phase_5_7_8_b_security_hardening: SKIPPED_BY_USER_NOT_VERIFIED
+mtf_classification_v03:
+  framework_version: mtf-confirmation-v0.3
+  status: OFFLINE_RESEARCH_CANDIDATE_NOT_DEPLOYED
+  response_field: mtf_classification
+  original_v02: NOT_RECOVERED
+  input: internally_selected_validated_same_exchange_spot_1W_1D_4H
+  input_analysis_id: existing_indicator_analysis_id_not_independent_authenticity_proof
+  canonical_market_state: DATA_INCOMPLETE
+  legacy_provisional_field: retained_descriptive_v01_compatibility_only
+  require_all_timeframes: true
+  require_minimum_closed_bars: 200
+  require_target_closed_bars: 600
+  limited_history: indicators_only_no_v03_classification
+  maximum_input_metadata_bars: 4000
+  gates: [selected_provider_pass, unique_three_timeframes, matching_instrument_asset_spot_quote, current_closed_window, common_exchange_snapshot, valid_fingerprint_metadata, finite_indicators, valid_indicator_ranges, consistent_macd_histogram]
+  bullish_trend: close_gt_ema20_gt_ema50_gt_ema200
+  bearish_trend: close_lt_ema20_lt_ema50_lt_ema200
+  bullish_momentum: {rsi14_min_inclusive: 55, macd: strictly_positive, histogram: strictly_positive}
+  bearish_momentum: {rsi14_max_inclusive: 45, macd: strictly_negative, histogram: strictly_negative}
+  frame_confirmation: trend_and_momentum_agree_and_atr_positive
+  confirmed_bull_bear: all_three_timeframes_confirm_same_direction
+  recovery: weekly_bearish_trend_and_daily_4h_bullish_confirmed
+  pullback: weekly_bullish_trend_and_daily_4h_bearish_confirmed
+  mixed_neutral: otherwise
+  market_states: [BULLISH_CONFIRMED, BEARISH_CONFIRMED, RECOVERY_UNCONFIRMED, PULLBACK_UNCONFIRMED, MIXED_OR_NEUTRAL]
+  confirmation_labels: [BULLISH_CONFIRMATION, BEARISH_CONFIRMATION, NO_CONFIRMED_SETUP]
+  invalid_input: {status: DATA_INCOMPLETE, market_state: null, confirmation: null, frames: []}
+  volatility_context: {ema_spread_atr: abs_ema20_minus_ema200_divided_by_atr14_null_if_zero, atr_pct: atr14_divided_by_close_times_100}
+  zero_atr: valid_no_directional_confirmation
+  predictive_validity: NOT_BACKTESTED
+  threshold_origin: new_design_not_recovered_or_empirically_calibrated
+  chart_annotations_allowed: false
+  production_activation: false
+  auto_trade: false
+  portfolio_mutation: false

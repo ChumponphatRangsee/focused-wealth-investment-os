@@ -289,3 +289,77 @@ test('INTEGRITY missing or tampered captured data cannot pass',async()=>{const x
 test('INTEGRITY fallback retains only selected provider',async()=>{const d=await runIntegrityDiagnostic(mock({failBy:true}).fetcher,()=>now,async()=>{});assert.equal(d.results[0].exchange,'okx');assert.equal(d.integrity.status,'PASS')});
 test('INTEGRITY failed provider gate is not numerical pass',async()=>{const d=await runIntegrityDiagnostic(mock({failBy:true,failOk:true}).fetcher,()=>now,async()=>{});assert.equal(d.integrity.status,'NOT_VERIFIED');assert.equal(d.integrity.independent_numerical.frames.length,0)});
 test('INTEGRITY HTTP auth and BTC-only opt in',async()=>{let calls=0;const cb=async(...args)=>{calls++;return runIntegrityDiagnostic(...args)};const invoke=(body,token=secret,method='POST')=>handler(new Request('https://example.test',{method,headers:{'x-fwios-probe-token':token},body:JSON.stringify(body)}),secret,mock().fetcher,()=>now,async()=>{},cb);assert.equal((await invoke({assets:['BTC'],diagnostic:'integrity'},'bad')).status,401);for(const b of [{assets:['ETH'],diagnostic:'integrity'},{assets:['BTC','ETH'],diagnostic:'integrity'},{assets:['BTC'],diagnostic:'unknown'},{assets:['BTC'],diagnostic:'integrity',extra:1}])assert.equal((await invoke(b)).status,400);assert.equal(calls,0);const normal=await (await invoke({assets:['BTC']})).json();assert.equal(normal.mode,'MANUAL_TECHNICAL_ANALYSIS_DRAFT');assert.equal('integrity' in normal,false);const d=await (await invoke({assets:['BTC'],diagnostic:'integrity'})).json();assert.equal(d.mode,'MANUAL_BTC_INTEGRITY_DIAGNOSTIC');assert.equal(d.integrity.status,'PASS');assert.equal('inputs' in d,false);assert.equal(calls,1)});
+
+
+import {classifyMtf,MTF_VERSION} from './mtf_classifier.ts';
+// Synthetic rule fixtures over real mocked-provider metadata. No market-performance claim.
+const mtfBull={close:120,ema20:110,ema50:100,ema200:90,rsi14:55,macd:3,macd_signal:2,macd_histogram:1,atr14:5};
+const mtfBear={close:80,ema20:90,ema50:100,ema200:110,rsi14:45,macd:-3,macd_signal:-2,macd_histogram:-1,atr14:5};
+const mtfFlat={close:100,ema20:100,ema50:100,ema200:100,rsi14:50,macd:0,macd_signal:0,macd_histogram:0,atr14:0};
+async function mtfFixture(values=[mtfBull,mtfBull,mtfBull]){
+ const analysis=await analyzeAsset(client(mock().fetcher),'BTC');
+ const selected=structuredClone(analysis.provider_attempts.at(-1));
+ selected.frames.forEach((f,i)=>{f.indicators={...values[i]}});
+ return {analysis,selected,run:()=>classifyMtf('BTC',selected,analysis.analysis_id)};
+}
+for(const [name,values,state,confirmation] of [
+ ['bull',[mtfBull,mtfBull,mtfBull],'BULLISH_CONFIRMED','BULLISH_CONFIRMATION'],
+ ['bear',[mtfBear,mtfBear,mtfBear],'BEARISH_CONFIRMED','BEARISH_CONFIRMATION'],
+ ['recovery',[mtfBear,mtfBull,mtfBull],'RECOVERY_UNCONFIRMED','NO_CONFIRMED_SETUP'],
+ ['pullback',[mtfBull,mtfBear,mtfBear],'PULLBACK_UNCONFIRMED','NO_CONFIRMED_SETUP'],
+ ['mixed',[mtfBull,mtfBear,mtfBull],'MIXED_OR_NEUTRAL','NO_CONFIRMED_SETUP'],
+ ['flat',[mtfFlat,mtfFlat,mtfFlat],'MIXED_OR_NEUTRAL','NO_CONFIRMED_SETUP']
+])test('MTF v0.3 '+name,async()=>{
+ const x=await mtfFixture(values),v=x.run();
+ assert.equal(v.status,'CLASSIFIED');assert.equal(v.framework_version,MTF_VERSION);
+ assert.equal(v.market_state,state);assert.equal(v.confirmation,confirmation);
+ assert.equal(v.input_analysis_id,x.analysis.analysis_id);
+ assert.equal(v.auto_trade,false);assert.equal(v.portfolio_mutation,false);
+ assert.equal(v.production_activation,false);assert.equal(v.chart_annotations_allowed,false);
+});
+for(const [name,patch,reason] of [
+ ['missing frame',s=>s.frames.pop(),'INVALID_SELECTED_IDENTITY_OR_TIMEFRAMES'],
+ ['duplicate frame',s=>s.frames[1].tf='1W','MISSING_DUPLICATE_OR_INVALID_TIMEFRAME'],
+ ['bad quality',s=>s.frames[1].status='DATA_INCOMPLETE','MISSING_DUPLICATE_OR_INVALID_TIMEFRAME'],
+ ['limited weekly',s=>{s.frames[0].warmup_status='LIMITED';s.frames[0].closed_bars=282},'LIMITED_HISTORY_NO_CLASSIFICATION'],
+ ['invalid count',s=>s.frames[0].closed_bars=Infinity,'LIMITED_HISTORY_NO_CLASSIFICATION'],
+ ['mixed provider',s=>s.frames[1].provenance.market_source.provider='okx','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['wrong instrument',s=>s.frames[1].provenance.market_source.instrument='ETHUSDT','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['stale',s=>s.frames[2].provenance.temporal.freshness_status='NOT_FRESH','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['wrong close',s=>s.frames[2].last_close='2026-12-01T00:00:00.000Z','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['missing digest',s=>s.frames[0].provenance.dataset_fingerprint=null,'INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['bad indicator',s=>s.frames[1].indicators.rsi14=NaN,'INVALID_INDICATOR_INPUT'],
+ ['RSI outside range',s=>s.frames[1].indicators.rsi14=101,'INVALID_INDICATOR_INPUT'],
+ ['inconsistent MACD',s=>s.frames[1].indicators.macd_histogram=2,'INVALID_INDICATOR_INPUT'],
+ ['negative ATR',s=>s.frames[2].indicators.atr14=-1,'INVALID_INDICATOR_INPUT']
+])test('MTF v0.3 blocks '+name,async()=>{
+ const x=await mtfFixture();patch(x.selected);const v=x.run();
+ assert.equal(v.status,'DATA_INCOMPLETE');assert.equal(v.market_state,null);
+ assert.equal(v.confirmation,null);assert.deepEqual(v.frames,[]);assert.equal(v.reason,reason);
+});
+test('MTF v0.3 RSI exact boundaries and strict EMA/MACD alignment',async()=>{
+ const x=await mtfFixture();assert.equal(x.run().market_state,'BULLISH_CONFIRMED');
+ x.selected.frames[2].indicators.rsi14=54.999;assert.equal(x.run().market_state,'MIXED_OR_NEUTRAL');
+ x.selected.frames[2].indicators.rsi14=55;x.selected.frames[2].indicators.close=110;
+ assert.equal(x.run().market_state,'MIXED_OR_NEUTRAL');
+ x.selected.frames[2].indicators.close=120;x.selected.frames[2].indicators.macd_signal=3;
+ x.selected.frames[2].indicators.macd_histogram=0;assert.equal(x.run().market_state,'MIXED_OR_NEUTRAL');
+ const y=await mtfFixture([mtfBear,mtfBear,mtfBear]);y.selected.frames[2].indicators.rsi14=45.001;
+ assert.equal(y.run().market_state,'MIXED_OR_NEUTRAL');
+});
+test('MTF v0.3 zero ATR has no directional confirmation or divide by zero',async()=>{
+ const x=await mtfFixture();x.selected.frames[2].indicators.atr14=0;const v=x.run();
+ assert.equal(v.market_state,'MIXED_OR_NEUTRAL');assert.equal(v.frames[2].ema_spread_atr,null);assert.equal(v.frames[2].atr_pct,0);
+});
+test('MTF v0.3 integration full data, fallback, limited history and failure keep canonical state locked',async()=>{
+ for(const options of [{},{failBy:true},{weekly:282},{failBy:true,failOk:true}]){
+  const x=await analyzeAsset(client(mock(options).fetcher),'BTC'),v=x.mtf_classification;
+  assert.equal(x.market_state,'DATA_INCOMPLETE');assert.equal(v.input_analysis_id,x.analysis_id);
+  if(options.weekly||options.failOk){assert.equal(v.status,'DATA_INCOMPLETE');assert.equal(v.market_state,null);}
+  else {assert.equal(v.status,'CLASSIFIED');assert.ok(v.market_state);assert.equal(v.frames.length,3);}
+ }
+});
+test('MTF v0.3 invalid analysis id fails closed',async()=>{
+ const x=await mtfFixture();const v=classifyMtf('BTC',x.selected,null);
+ assert.equal(v.status,'DATA_INCOMPLETE');assert.equal(v.market_state,null);assert.equal(v.confirmation,null);
+});
