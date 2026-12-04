@@ -45,14 +45,14 @@ export function classifyMtf(asset:Asset,selectedInput:unknown,analysisId:string|
     typeof selected.exchange_asof!=='string'||!Array.isArray(selected.frames)||selected.frames.length!==3)
    return blocked('INVALID_SELECTED_IDENTITY_OR_TIMEFRAMES');
  const snapshot=Date.parse(selected.exchange_asof);
- if(!Number.isFinite(snapshot))return blocked('INVALID_SNAPSHOT');
+ if(!Number.isFinite(snapshot)||snapshot<0)return blocked('INVALID_SNAPSHOT');
  const frames:Frame[]=[];
  for(const tf of tfs){
   const matches=selected.frames.map(obj).filter(x=>x?.tf===tf);
   const f=matches[0];
   if(matches.length!==1||!f||f.status!=='PASS'||!Array.isArray(f.reasons)||f.reasons.length!==0)
     return blocked('MISSING_DUPLICATE_OR_INVALID_TIMEFRAME');
-  if(!num(f.closed_bars)||!Number.isInteger(f.closed_bars)||f.closed_bars<TARGET||
+  if(!num(f.closed_bars)||!Number.isSafeInteger(f.closed_bars)||f.closed_bars>4000||f.closed_bars<TARGET||
      f.warmup_status!=='TARGET_MET'||f.target_600_met!==true)
     return blocked('LIMITED_HISTORY_NO_CLASSIFICATION');
   const prov=obj(f.provenance),source=obj(prov?.market_source),temporal=obj(prov?.temporal);
