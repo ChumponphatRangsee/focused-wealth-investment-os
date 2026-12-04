@@ -7,9 +7,12 @@ const sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const error=(e:unknown)=>e instanceof Error?e.message:'UNKNOWN_ERROR';
 const SAFETY={auto_trade:false,portfolio_mutation:false,database_mutation:false,cron_mutation:false,production_activation:false};
 const tfs=Object.keys(TF) as Tf[];
+// Optional manual-only in-memory capture; never passed by the HTTP handler.
+export type ValidatedInput={provider:Provider;asset:Asset;tf:Tf;snapshotAt:string;bars:readonly Readonly<Bar>[]};
+export type InputObserver=(input:ValidatedInput)=>void;
 export class Client{
  private next=0;
- constructor(private f:typeof fetch,private deadline:number,private now:()=>number=Date.now,private delay:typeof sleep=sleep){}
+ constructor(private f:typeof fetch,private deadline:number,private now:()=>number=Date.now,private delay:typeof sleep=sleep,private observeInput?:InputObserver){}
  async request(p:Provider,path:string,params:Record<string,string>={}){
  const url=new URL(path,HOST[p]);for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
  for(let attempt=0;attempt<2;attempt++){
@@ -30,6 +33,7 @@ export class Client{
  const collectedAt=this.now();
  const fingerprint=q.status==='PASS'?await datasetFingerprint(p,a,tf,bars):null;
  const output=q.status==='PASS'?indicatorsFromBars(bars):null;
+ if(output&&this.observeInput)this.observeInput(Object.freeze({provider:p,asset:a,tf,snapshotAt:iso(asof),bars:Object.freeze(bars.map(b=>Object.freeze({...b})))}));
  return {tf,...q,pages,history_exhausted:exhausted,history_limit_reached:!exhausted&&bars.length<TARGET,indicators:output,
  provenance:{market_source:{...marketSource(p,a),timeframe:tf},
   dataset_fingerprint:fingerprint,serialization_version:DATASET_SERIALIZATION_VERSION,hash_algorithm:'SHA-256',

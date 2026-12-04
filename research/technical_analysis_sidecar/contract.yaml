@@ -106,3 +106,27 @@ openmarket_consistency:
   indicator_display_parity: NOT_VERIFIED
   runtime_adapter_deployed: false
   workspace_mutation: false
+
+visualization_layer:
+  version: ta-visualization-layer-v1
+  status: OFFLINE_CANDIDATE_NOT_DEPLOYED
+  profile: FREE_TWO_PANE_1D_4H
+  analysis_source: selected_exchange_direct_REST_only
+  analysis_required_timeframes: [1W, 1D, 4H]
+  analysis_input_verification: exact_original_windows_fingerprints_indicators_and_analysis_id
+  analysis_status: [PASS, FAIL, NOT_VERIFIED]
+  analysis_pass_scope: same_runtime_input_and_indicator_reproduction_not_authentication_or_classifier_certification
+  transient_capture: explicit_manual_client_only_selected_provider_in_memory
+  raw_ohlcv_in_http_response: false
+  persistent_dataset_archive: false
+  displayed_timeframes: [1D, 4H]
+  weekly_display: NOT_DISPLAYED
+  display_sample: contiguous_latest_closed_suffix_exact_ohlcv_base_volume_no_tolerance
+  display_status: [DISPLAYED_WINDOWS_MATCH, SAMPLE_MATCH_ONLY, FAIL, NOT_VERIFIED]
+  points_api_is_live_chart_evidence: false
+  full_mtf_chart_parity: NOT_VERIFIED
+  indicator_display_parity: NOT_VERIFIED
+  chart_annotations_allowed: false
+  original_three_pane_consistency_gate_unchanged: true
+  automatic_workspace_switch_or_write: false
+  production_activation: false
