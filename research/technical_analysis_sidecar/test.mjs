@@ -129,3 +129,68 @@ test('DP invalid dataset does not receive calculation fingerprint',async()=>{
  const x=await client(mock({weekly:199}).fetcher).collect('bybit','BTC','1W',now);
  assert.equal(x.status,'DATA_INCOMPLETE');assert.equal(x.provenance.dataset_fingerprint,null);assert.equal(x.provenance.minimum_history_met,false);assert.equal(x.indicators,null);
 });
+
+import {verifyChartConsistency} from './openmarket_consistency.ts';
+const omIntervals={'1W':'1w','1D':'1d','4H':'4h'};
+async function chartFixture(opts={}){
+ const analysis=await analyzeAsset(client(mock(opts).fetcher),'BTC');
+ const venue=analysis.exchange==='okx'?'OKEX':'BYBIT_SPOT';
+ const workspace={workspaceId:'fixture',version:1,panes:Object.keys(TF).map((tf,chartIndex)=>({chartIndex,exchange:venue,symbol:analysis.instrument,interval:omIntervals[tf]}))};
+ const stamp=new Date(now).toISOString();
+ const evidence=workspace.panes.map((pane,i)=>{
+  const tf=Object.keys(TF)[i],n=tf==='1W'?(opts.weekly??650):650;
+  return {...pane,workspaceId:'fixture',workspaceVersion:1,capturedAt:stamp,source:'LIVE_CHART_READ',replay:false,transformations:[],volumeUnit:'BASE',candles:data(n,tf).map(x=>[x.t,x.o,x.h,x.l,x.c,x.v])};
+ });
+ return {analysis,workspace,evidence,stamp,verify:(w=workspace,after=w,e=evidence,t=stamp)=>verifyChartConsistency(analysis,w,after,e,t)};
+}
+test('OM exact selected input fingerprints for all three frames',async()=>{
+ const x=await chartFixture();const v=await x.verify();assert.equal(v.status,'PASS');assert.equal(v.chart_annotations_allowed,true);assert.equal(v.indicator_display_parity,'NOT_VERIFIED');assert.ok(v.frames.every(f=>f.matched_bars===650));
+});
+test('OM live workspace shape Binance 4h and 1d fails exchange and weekly coverage',async()=>{
+ const x=await chartFixture();const w={...x.workspace,panes:[{chartIndex:0,exchange:'BINANCE',symbol:'BTCUSDT',interval:'4h'},{chartIndex:1,exchange:'BINANCE',symbol:'BTCUSDT',interval:'1d'}]};
+ const v=await x.verify(w,w,[]);assert.equal(v.status,'FAIL');assert.equal(v.chart_annotations_allowed,false);assert.deepEqual(v.frames.map(f=>f.reason),['MISSING_TIMEFRAME','MARKET_IDENTITY_MISMATCH','MARKET_IDENTITY_MISMATCH']);
+});
+test('OM Bybit derivatives and wrong symbol fail despite same base',async()=>{
+ const x=await chartFixture();for(const patch of [{exchange:'BYBIT'},{symbol:'ETHUSDT'}]){
+ const w={...x.workspace,panes:x.workspace.panes.map((p,i)=>i===1?{...p,...patch}:p)};assert.equal((await x.verify(w,w)).status,'FAIL');}
+});
+test('OM fallback OKX spot must match all panes',async()=>{
+ const x=await chartFixture({failBy:true});assert.equal((await x.verify()).status,'PASS');
+ const w={...x.workspace,panes:x.workspace.panes.map((p,i)=>i===0?{...p,exchange:'BYBIT_SPOT',symbol:'BTCUSDT'}:p)};
+ assert.equal((await x.verify(w,w)).status,'FAIL');
+});
+test('OM live chart absent or 300-bar cap cannot certify exact inputs',async()=>{
+ const x=await chartFixture();assert.equal((await x.verify(x.workspace,x.workspace,[])).status,'NOT_VERIFIED');
+ const e=x.evidence.map(y=>({...y,candles:y.candles.slice(-300)}));const v=await x.verify(x.workspace,x.workspace,e);
+ assert.equal(v.status,'NOT_VERIFIED');assert.equal(v.chart_annotations_allowed,false);assert.ok(v.frames.every(f=>f.reason==='INCOMPLETE_EXACT_INPUT_WINDOW'));
+});
+test('OM a single changed closed candle fails exact fingerprint',async()=>{
+ const x=await chartFixture();const e=x.evidence.map((y,i)=>i!==1?y:{...y,candles:y.candles.map((r,j)=>j===50?r.map((n,k)=>k===5?n+1:n):r)});
+ const v=await x.verify(x.workspace,x.workspace,e);assert.equal(v.status,'FAIL');assert.equal(v.frames[1].reason,'DATASET_FINGERPRINT_MISMATCH');
+});
+test('OM forming bar is excluded and older extra bar ignored',async()=>{
+ const x=await chartFixture();const e=x.evidence.map((y,i)=>{const tf=Object.keys(TF)[i],s=TF[tf][0],r=y.candles[0];return {...y,candles:[[r[0]-s,100,101,99,100,1],...y.candles,[boundary(tf,now),100,101,99,100,999]]}});
+ assert.equal((await x.verify(x.workspace,x.workspace,e)).status,'PASS');
+});
+test('OM invalid gap duplicate timestamp and alignment rejected',async()=>{
+ const x=await chartFixture();for(const alter of [r=>[...r.slice(0,10),...r.slice(11)],r=>[r[0],...r],r=>r.map((v,i)=>i===0?[v[0]+1,...v.slice(1)]:v)]){
+ const e=x.evidence.map((y,i)=>i===0?{...y,candles:alter(y.candles)}:y);assert.equal((await x.verify(x.workspace,x.workspace,e)).status,'FAIL');}
+});
+test('OM workspace version change or evidence bound to another pane fails',async()=>{
+ const x=await chartFixture();assert.equal((await x.verify(x.workspace,{...x.workspace,version:2})).status,'FAIL');
+ const e=x.evidence.map((y,i)=>i===0?{...y,workspaceId:'other'}:y);assert.equal((await x.verify(x.workspace,x.workspace,e)).status,'FAIL');
+});
+test('OM replay transforms non-chart source and unknown volume units fail closed',async()=>{
+ const x=await chartFixture();for(const patch of [{replay:true},{transformations:['normalize']},{source:'POINTS_API'},{volumeUnit:'UNKNOWN'}]){
+ const e=x.evidence.map((y,i)=>i===0?{...y,...patch}:y);const v=await x.verify(x.workspace,x.workspace,e);assert.notEqual(v.status,'PASS');assert.equal(v.chart_annotations_allowed,false);}
+});
+test('OM stale snapshot crossing candle boundary cannot certify current chart',async()=>{
+ const x=await chartFixture();const v=await x.verify(x.workspace,x.workspace,x.evidence,new Date(now+86400000).toISOString());assert.equal(v.status,'FAIL');
+});
+test('OM limited history exact parity does not change classification gate',async()=>{
+ const x=await chartFixture({weekly:282});assert.equal((await x.verify()).status,'PASS');assert.equal(x.analysis.provisional_market_state,null);assert.equal(x.analysis.market_state,'DATA_INCOMPLETE');
+});
+test('OM no valid selected analysis returns not verified',async()=>{
+ const a=await analyzeAsset(client(mock({failBy:true,failOk:true}).fetcher),'BTC');const w={workspaceId:'fixture',version:1,panes:[]};
+ const v=await verifyChartConsistency(a,w,w,[],new Date(now).toISOString());assert.equal(v.status,'NOT_VERIFIED');assert.equal(v.chart_annotations_allowed,false);
+});

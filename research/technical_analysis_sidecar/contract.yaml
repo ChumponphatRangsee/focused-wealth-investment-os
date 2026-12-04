@@ -91,3 +91,18 @@ provenance:
   permanent_reproducibility: NOT_VERIFIED
   authentication_or_transport_proof: false
   raw_ohlcv_in_response: false
+
+openmarket_consistency:
+  version: ta-openmarket-consistency-v1
+  mode: manual_offline_evidence_comparator
+  provider_mapping: {bybit: BYBIT_SPOT, okx: OKEX}
+  timeframe_mapping: {1W: 1w, 1D: 1d, 4H: 4h}
+  input: selected_validated_analysis_and_before_after_workspace_and_live_chart_evidence
+  exact_required: [workspace_id, workspace_version, pane, spot_venue, instrument, timeframe, utc_boundary, complete_input_window, base_volume_unit, normalized_dataset_fingerprint]
+  rejects: [replay, transformations, invalid_candles, changed_workspace, different_venue, ambiguous_or_missing_timeframe]
+  incomplete_evidence: NOT_VERIFIED
+  chart_annotations_allowed: parity_gate_only_not_write_authorization
+  points_api_is_live_chart_evidence: false
+  indicator_display_parity: NOT_VERIFIED
+  runtime_adapter_deployed: false
+  workspace_mutation: false
