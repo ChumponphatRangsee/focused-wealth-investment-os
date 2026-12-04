@@ -64,13 +64,12 @@ export function indicatorsFromBars(bars:Bar[]){
  return {...base,atr14:atr(bars)};
 }
 export type Indicators=ReturnType<typeof indicators>;
-// Newly authored descriptive draft; NOT original MTF v0.2.
-export function provisional(m:Record<Tf,Indicators>){const a=Object.values(m);if(a.every(x=>x.close>x.ema200&&x.ema20>x.ema50&&x.ema50>x.ema200&&x.rsi14>=50&&x.macd_histogram>=0))return 'BULLISH';if(a.every(x=>x.close<x.ema200&&x.ema20<x.ema50&&x.ema50<x.ema200&&x.rsi14<=50&&x.macd_histogram<=0))return 'BEARISH';if(m['1W'].close<m['1W'].ema200&&[m['1D'],m['4H']].every(x=>x.close>x.ema20&&x.rsi14>50&&x.macd_histogram>0))return 'RECOVERY';return 'NEUTRAL'}
 
  // Phase 5.7.5: content identity only; not a signature, archive or transport proof.
 export const DATASET_SERIALIZATION_VERSION='ta-ohlcv-json-f64-v1';
 export const ANALYSIS_ID_VERSION='ta-analysis-sha256-v1';
 export const INDICATOR_CONFIG_VERSION='ta-config-v1';
+// Historical hash salt only: keep v1 analysis IDs stable for unchanged calculation inputs.
 export const PROVISIONAL_VERSION='descriptive-mtf-draft-0.1';
 export const INDICATOR_CONFIG=Object.freeze({
  version:INDICATOR_CONFIG_VERSION,ema_periods:Object.freeze([20,50,200]),rsi_period:14,

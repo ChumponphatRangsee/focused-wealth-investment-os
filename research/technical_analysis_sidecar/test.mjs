@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';
-import {TF,ASSETS,boundary,parsePage,quality,indicators,indicatorsFromBars,atr,INDICATOR_VERSION,rsi,parseClock,validateInstrument,provisional,datasetFingerprint,deterministicAnalysisId,INDICATOR_CONFIG} from './engine.ts';import {Client,handler,analyzeAsset} from './sidecar.ts';
+import {TF,ASSETS,boundary,parsePage,quality,indicators,indicatorsFromBars,atr,INDICATOR_VERSION,rsi,parseClock,validateInstrument,datasetFingerprint,deterministicAnalysisId,INDICATOR_CONFIG} from './engine.ts';import {Client,handler,analyzeAsset} from './sidecar.ts';
 const now=Date.parse('2026-12-03T09:33:59Z'),tf='4H',step=TF[tf][0],b=boundary(tf,now), secret='fixture-only-secret-32-characters-long';
 const row=(t,c=100)=>[String(t),String(c),String(c+1),String(c-1),String(c),'1','100'];const by=(rows,symbol='BTCUSDT')=>({retCode:0,result:{category:'spot',symbol,list:rows}});const ok=(rows)=>({code:'0',data:rows});
 const data=(n,frame=tf)=>Array.from({length:n},(_,i)=>({t:boundary(frame,now)-(n-i)*TF[frame][0],o:100+i,h:101+i,l:99+i,c:100+i,v:1,closed:true}));
@@ -37,19 +37,19 @@ test('ATR rejects unclosed bar',()=>{const bars=data(200);bars[199].closed=false
 test('ATR rejects malformed high and nonfinite volume',()=>{const bars=data(200);bars[0].h=1;assert.throws(()=>atr(bars),/INVALID_ATR_INPUT/);bars[0].h=101;bars[0].v=NaN;assert.throws(()=>atr(bars),/INVALID_ATR_INPUT/)});
 test('ATR does not weaken minimum indicator history',()=>assert.throws(()=>indicatorsFromBars(data(199)),/INVALID_INDICATOR_INPUT/));
 const response=x=>new Response(JSON.stringify(x),{status:200});
-function mock({failBy=false,weekly=650,failOk=false}={}){const calls=[];const fetcher=async (u)=>{u=new URL(u);calls.push(u);const q=u.searchParams,p=u.hostname.includes('bybit')?'bybit':'okx',a=(q.get('symbol')||q.get('instId')||'BTCUSDT').replace(/-?USDT$/,'');if(failBy&&p==='bybit'||failOk&&p==='okx')return new Response('',{status:400});if(u.pathname.endsWith('/time'))return response(p==='bybit'?{retCode:0,result:{timeNano:String(BigInt(now)*1000000n)}}:ok([{ts:String(now)}]));if(u.pathname.includes('instruments'))return response(p==='bybit'?{retCode:0,result:{category:'spot',list:[{symbol:a+'USDT',baseCoin:a,quoteCoin:'USDT',status:'Trading'}]}}:ok([{instType:'SPOT',instId:a+'-USDT',baseCcy:a,quoteCcy:'USDT',state:'live'}]));const frame=Object.keys(TF).find(k=>TF[k][p==='bybit'?2:3]===(q.get('interval')||q.get('bar')));const s=TF[frame][0],bb=boundary(frame,now),n=frame==='1W'?weekly:650,limit=Number(q.get('limit')),cursor=Number(q.get(p==='bybit'?'end':'after')||Infinity);let rr=Array.from({length:n+1},(_,i)=>row(bb-i*s,100+n-i)).filter(r=>p==='bybit'?Number(r[0])<=cursor:Number(r[0])<cursor).slice(0,limit);return response(p==='bybit'?by(rr,a+'USDT'):ok(rr.map(r=>[...r,'100',Number(r[0])===bb?'0':'1'])))};return {fetcher,calls}}
+function mock({failBy=false,weekly=650,daily=650,fourHour=650,failOk=false}={}){const calls=[];const fetcher=async (u)=>{u=new URL(u);calls.push(u);const q=u.searchParams,p=u.hostname.includes('bybit')?'bybit':'okx',a=(q.get('symbol')||q.get('instId')||'BTCUSDT').replace(/-?USDT$/,'');if(failBy&&p==='bybit'||failOk&&p==='okx')return new Response('',{status:400});if(u.pathname.endsWith('/time'))return response(p==='bybit'?{retCode:0,result:{timeNano:String(BigInt(now)*1000000n)}}:ok([{ts:String(now)}]));if(u.pathname.includes('instruments'))return response(p==='bybit'?{retCode:0,result:{category:'spot',list:[{symbol:a+'USDT',baseCoin:a,quoteCoin:'USDT',status:'Trading'}]}}:ok([{instType:'SPOT',instId:a+'-USDT',baseCcy:a,quoteCcy:'USDT',state:'live'}]));const frame=Object.keys(TF).find(k=>TF[k][p==='bybit'?2:3]===(q.get('interval')||q.get('bar')));const s=TF[frame][0],bb=boundary(frame,now),n=frame==='1W'?weekly:frame==='1D'?daily:fourHour,limit=Number(q.get('limit')),cursor=Number(q.get(p==='bybit'?'end':'after')||Infinity);let rr=Array.from({length:n+1},(_,i)=>row(bb-i*s,100+n-i)).filter(r=>p==='bybit'?Number(r[0])<=cursor:Number(r[0])<cursor).slice(0,limit);return response(p==='bybit'?by(rr,a+'USDT'):ok(rr.map(r=>[...r,'100',Number(r[0])===bb?'0':'1'])))};return {fetcher,calls}}
 const client=f=>new Client(f,now+100000,()=>now,async()=>{});
-test('ATR in all selected timeframe outputs and version',async()=>{const {fetcher}=mock();const req=new Request('https://example.test',{method:'POST',headers:{'x-fwios-probe-token':secret},body:JSON.stringify({assets:['BTC']})});const res=await handler(req,secret,fetcher,()=>now,async()=>{});const x=await res.json();assert.equal(x.indicator_version,INDICATOR_VERSION);assert.equal(x.results[0].frames.length,3);assert.ok(x.results[0].frames.every(f=>f.indicators.atr14===2));assert.equal(x.results[0].market_state,'DATA_INCOMPLETE')});
+test('ATR in all selected timeframe outputs and version',async()=>{const {fetcher}=mock();const req=new Request('https://example.test',{method:'POST',headers:{'x-fwios-probe-token':secret},body:JSON.stringify({assets:['BTC']})});const res=await handler(req,secret,fetcher,()=>now,async()=>{});const x=await res.json();assert.equal(x.indicator_version,INDICATOR_VERSION);assert.equal(x.results[0].frames.length,3);assert.ok(x.results[0].frames.every(f=>f.indicators.atr14===2));assert.equal(x.results[0].market_context.status,'CLASSIFIED')});
 test('OKX pagination 3 pages with exclusive cursor',async()=>{const {fetcher,calls}=mock();const x=await client(fetcher).collect('okx','BTC',tf,now);assert.equal(x.pages,3);assert.equal(x.closed_bars,650);assert.equal(x.status,'PASS');assert.ok(calls[1].searchParams.has('after'))});
 test('Bybit weekly short history exhaustion',async()=>{const {fetcher,calls}=mock({weekly:282});const x=await client(fetcher).collect('bybit','BTC','1W',now);assert.equal(x.closed_bars,282);assert.equal(x.history_exhausted,true);assert.equal(x.warmup_status,'LIMITED');assert.ok(calls[1].searchParams.has('end'))});
-test('fallback entire asset same exchange',async()=>{const {fetcher}=mock({failBy:true});const x=await analyzeAsset(client(fetcher),'BTC');assert.equal(x.exchange,'okx');assert.equal(x.frames.length,3);assert.equal(x.provider_attempts.length,2);assert.equal(x.market_state,'DATA_INCOMPLETE');assert.ok(x.provisional_market_state)});
-test('both fail closed',async()=>{const {fetcher}=mock({failBy:true,failOk:true});const x=await analyzeAsset(client(fetcher),'BTC');assert.equal(x.exchange,null);assert.equal(x.provisional_market_state,null);assert.equal(x.frames.length,0)});
-test('limited warmup suppresses provisional',async()=>{const {fetcher}=mock({weekly:282});const x=await analyzeAsset(client(fetcher),'BTC');assert.equal(x.exchange,'bybit');assert.equal(x.provisional_market_state,null)});
+test('fallback entire asset same exchange',async()=>{const {fetcher}=mock({failBy:true});const x=await analyzeAsset(client(fetcher),'BTC');assert.equal(x.exchange,'okx');assert.equal(x.frames.length,3);assert.equal(x.provider_attempts.length,2);assert.equal(x.market_context.status,'CLASSIFIED');assert.ok(x.market_context.regime)});
+test('both fail closed',async()=>{const {fetcher}=mock({failBy:true,failOk:true});const x=await analyzeAsset(client(fetcher),'BTC');assert.equal(x.exchange,null);assert.equal(x.market_context.regime,null);assert.equal(x.frames.length,0)});
+test('limited warmup preserves descriptive context',async()=>{const {fetcher}=mock({weekly:282});const x=await analyzeAsset(client(fetcher),'BTC');assert.equal(x.exchange,'bybit');assert.equal(x.market_context.status,'CLASSIFIED');assert.equal(x.history_quality,'LIMITED')});
 test('HTTP 429 retry',async()=>{let n=0;const c=client(async()=>++n===1?new Response('',{status:429}):response({ok:true}));assert.deepEqual(await c.request('bybit','/v5/market/time'),{ok:true});assert.equal(n,2)});
 test('unauthorized request no network',async()=>{const r=await handler(new Request('https://example.test',{method:'POST'}),secret,()=>{throw Error('unexpected')});assert.equal(r.status,401)});
 test('invalid asset no network',async()=>{const r=await handler(new Request('https://example.test',{method:'POST',headers:{'x-fwios-probe-token':secret},body:JSON.stringify({assets:['FAKE']})}),secret,()=>{throw Error('unexpected')});assert.equal(r.status,400)});
 test('all six assets fixture',async()=>{const {fetcher}=mock();const c=client(fetcher);for(const a of ASSETS){const x=await analyzeAsset(c,a);assert.equal(x.asset,a);assert.equal(x.exchange,'bybit');assert.equal(x.quality_status,'PASS');assert.equal(x.frames.length,3)}});
-test('six-asset handler read-only envelope',async()=>{const {fetcher}=mock();let active=0,max=0;const f=async (...args)=>{active++;max=Math.max(max,active);await Promise.resolve();try{return await fetcher(...args)}finally{active--}};const req=new Request('https://example.test',{method:'POST',headers:{'x-fwios-probe-token':secret},body:JSON.stringify({assets:ASSETS})});const r=await handler(req,secret,f,()=>now,async()=>{});assert.equal(r.status,200);const x=await r.json();assert.equal(x.auto_trade,false);assert.equal(x.portfolio_mutation,false);assert.equal(x.production_activation,false);assert.equal(x.results.length,6);assert.ok(x.results.every(a=>a.quality_status==='PASS'&&a.market_state==='DATA_INCOMPLETE'));assert.equal(max,2)});
+test('six-asset handler read-only envelope',async()=>{const {fetcher}=mock();let active=0,max=0;const f=async (...args)=>{active++;max=Math.max(max,active);await Promise.resolve();try{return await fetcher(...args)}finally{active--}};const req=new Request('https://example.test',{method:'POST',headers:{'x-fwios-probe-token':secret},body:JSON.stringify({assets:ASSETS})});const r=await handler(req,secret,f,()=>now,async()=>{});assert.equal(r.status,200);const x=await r.json();assert.equal(x.auto_trade,false);assert.equal(x.portfolio_mutation,false);assert.equal(x.production_activation,false);assert.equal(x.results.length,6);assert.ok(x.results.every(a=>a.quality_status==='PASS'&&a.market_context.status==='CLASSIFIED'));assert.equal(max,2)});
 test('retry exhaustion fails closed',async()=>{let n=0;const c=client(async()=>{n++;return new Response('',{status:429})});await assert.rejects(c.request('bybit','/v5/market/time'),/HTTP_429/);assert.equal(n,2)});
 test('one primary timeframe fails -> entire asset re-fetched',async()=>{const {fetcher,calls}=mock();const x=await analyzeAsset(client(async(u,...args)=>{if(new URL(u).hostname.includes('bybit')&&new URL(u).searchParams.get('interval')==='D')return new Response('',{status:400});return fetcher(u,...args)}),'BTC');assert.equal(x.exchange,'okx');assert.equal(x.frames.length,3);assert.equal(x.provider_attempts[0].status,'DATA_INCOMPLETE');assert.equal(new Set(calls.filter(u=>u.hostname.includes('okx')&&u.searchParams.has('bar')).map(u=>u.searchParams.get('bar'))).size,3)});
 test('no provider calls beyond deadline',async()=>{let n=0;const c=new Client(async()=>{n++;return response({})},now+100,()=>now,async()=>{});await assert.rejects(c.request('okx','/api/v5/public/time'),/DEADLINE/);assert.equal(n,0)});
@@ -116,7 +116,7 @@ test('DP selected frames carry source temporal and quality provenance',async()=>
   assert.equal(p.market_source.timeframe,f.tf);assert.equal(p.temporal.exchange_snapshot_at,new Date(now).toISOString());assert.equal(p.temporal.collected_at,new Date(now).toISOString());assert.equal(p.temporal.timeframe_duration_ms,TF[f.tf][0]);assert.equal(Date.parse(f.last_close)-Date.parse(p.temporal.last_open),TF[f.tf][0]);assert.equal(p.temporal.freshness_status,'LATEST_CLOSED_PRESENT');assert.equal(p.minimum_history_met,true);assert.equal(p.indicator_engine_version,INDICATOR_VERSION);
   assert.equal('bars' in f,false);
  }
- assert.equal(x.frames[0].warmup_status,'LIMITED');assert.equal(x.provisional_market_state,null);
+ assert.equal(x.frames[0].warmup_status,'LIMITED');assert.equal(x.market_context.status,'CLASSIFIED');assert.equal(x.history_quality,'LIMITED');
  const y=await analyzeAsset(client(fetcher),'BTC');assert.equal(y.analysis_id,x.analysis_id);
 });
 test('DP fallback no mixing and failed gates have no analysis identity',async()=>{
@@ -144,7 +144,7 @@ async function chartFixture(opts={}){
  return {analysis,workspace,evidence,stamp,verify:(w=workspace,after=w,e=evidence,t=stamp)=>verifyChartConsistency(analysis,w,after,e,t)};
 }
 test('OM exact selected input fingerprints for all three frames',async()=>{
- const x=await chartFixture();const v=await x.verify();assert.equal(v.status,'PASS');assert.equal(v.chart_annotations_allowed,true);assert.equal(v.indicator_display_parity,'NOT_VERIFIED');assert.ok(v.frames.every(f=>f.matched_bars===650));
+ const x=await chartFixture();const v=await x.verify();assert.equal(v.status,'PASS');assert.equal(v.chart_annotations_allowed,false);assert.equal(v.indicator_display_parity,'NOT_VERIFIED');assert.ok(v.frames.every(f=>f.matched_bars===650));
 });
 test('OM live workspace shape Binance 4h and 1d fails exchange and weekly coverage',async()=>{
  const x=await chartFixture();const w={...x.workspace,panes:[{chartIndex:0,exchange:'BINANCE',symbol:'BTCUSDT',interval:'4h'},{chartIndex:1,exchange:'BINANCE',symbol:'BTCUSDT',interval:'1d'}]};
@@ -188,7 +188,7 @@ test('OM stale snapshot crossing candle boundary cannot certify current chart',a
  const x=await chartFixture();const v=await x.verify(x.workspace,x.workspace,x.evidence,new Date(now+86400000).toISOString());assert.equal(v.status,'FAIL');
 });
 test('OM limited history exact parity does not change classification gate',async()=>{
- const x=await chartFixture({weekly:282});assert.equal((await x.verify()).status,'PASS');assert.equal(x.analysis.provisional_market_state,null);assert.equal(x.analysis.market_state,'DATA_INCOMPLETE');
+ const x=await chartFixture({weekly:282});assert.equal((await x.verify()).status,'PASS');assert.equal(x.analysis.history_quality,'LIMITED');assert.equal(x.analysis.market_context.status,'CLASSIFIED');
 });
 test('OM no valid selected analysis returns not verified',async()=>{
  const a=await analyzeAsset(client(mock({failBy:true,failOk:true}).fetcher),'BTC');const w={workspaceId:'fixture',version:1,panes:[]};
@@ -205,7 +205,7 @@ async function vizFixture(opts={},n=179){
 }
 test('VIZ manual capture reproduces all three exact windows and indicators',async()=>{
  const x=await vizFixture({weekly:282});const v=await x.verify();
- assert.equal(v.analysis_integrity.status,'PASS');assert.equal(v.analysis_integrity.canonical_market_state,'DATA_INCOMPLETE');assert.equal(v.analysis_integrity.provisional_market_state,null);
+ assert.equal(v.analysis_integrity.status,'PASS');assert.equal(v.analysis_integrity.market_context.status,'CLASSIFIED');
  assert.deepEqual(v.analysis_integrity.frames.map(f=>f.bars),[282,650,650]);
  assert.ok(x.inputs.every(x=>Object.isFrozen(x)&&Object.isFrozen(x.bars)&&x.bars.every(Object.isFrozen)));
 });
@@ -284,85 +284,12 @@ import {runIntegrityDiagnostic,verifyNumericalEvidence} from './integrity_diagno
 test('INTEGRITY independent finite sums agree with pandas on all nine fields',()=>{const expected={...ref.expected,atr14:ref.expected_atr14};assert.equal(compareNumerical(expected,independentIndicators(ref.bars)).status,'PASS')});
 test('INTEGRITY reference handles BTC magnitude and flat RSI',()=>{const bars=ref.bars.map(b=>({...b,o:b.o*400,h:b.h*400,l:b.l*400,c:b.c*400}));assert.equal(compareNumerical(indicatorsFromBars(bars),independentIndicators(bars)).status,'PASS');const flat=data(200).map(b=>({...b,o:100,h:100,l:100,c:100}));assert.equal(independentIndicators(flat).rsi14,50);assert.equal(independentIndicators(flat).atr14,0)});
 test('INTEGRITY reference detects changed result',()=>{const expected=independentIndicators(ref.bars);assert.equal(compareNumerical({...expected,ema200:expected.ema200+1},expected).status,'FAIL')});
-test('INTEGRITY limited weekly input reproduces but does not classify',async()=>{const d=await runIntegrityDiagnostic(mock({weekly:282}).fetcher,()=>now,async()=>{});assert.equal(d.integrity.status,'PASS');assert.equal(d.integrity.independent_numerical.frames.length,3);assert.ok(d.integrity.independent_numerical.frames.every(f=>f.checks.length===9&&f.checks.every(c=>c.status==='PASS')));assert.equal(d.results[0].provisional_market_state,null);assert.equal(d.results[0].market_state,'DATA_INCOMPLETE');assert.equal(d.integrity.raw_ohlcv_exported,false);assert.equal(d.integrity.chart_annotations_allowed,false)});
+test('INTEGRITY limited weekly input reproduces and classifies descriptively',async()=>{const d=await runIntegrityDiagnostic(mock({weekly:282}).fetcher,()=>now,async()=>{});assert.equal(d.integrity.status,'PASS');assert.equal(d.integrity.independent_numerical.frames.length,3);assert.ok(d.integrity.independent_numerical.frames.every(f=>f.checks.length===9&&f.checks.every(c=>c.status==='PASS')));assert.equal(d.results[0].history_quality,'LIMITED');assert.equal(d.results[0].market_context.status,'CLASSIFIED');assert.equal(d.integrity.raw_ohlcv_exported,false);assert.equal(d.integrity.chart_annotations_allowed,false)});
 test('INTEGRITY missing or tampered captured data cannot pass',async()=>{const x=await vizFixture();assert.equal((await verifyNumericalEvidence({...x,inputs:x.inputs.slice(1)})).status,'NOT_VERIFIED');const a=structuredClone(x.analysis);a.frames[0].indicators.ema20+=1;assert.equal((await verifyNumericalEvidence({analysis:a,inputs:x.inputs})).status,'FAIL')});
 test('INTEGRITY fallback retains only selected provider',async()=>{const d=await runIntegrityDiagnostic(mock({failBy:true}).fetcher,()=>now,async()=>{});assert.equal(d.results[0].exchange,'okx');assert.equal(d.integrity.status,'PASS')});
 test('INTEGRITY failed provider gate is not numerical pass',async()=>{const d=await runIntegrityDiagnostic(mock({failBy:true,failOk:true}).fetcher,()=>now,async()=>{});assert.equal(d.integrity.status,'NOT_VERIFIED');assert.equal(d.integrity.independent_numerical.frames.length,0)});
 test('INTEGRITY HTTP auth and single-asset opt in',async()=>{let calls=0;const cb=async(...args)=>{calls++;return runIntegrityDiagnostic(...args)};const invoke=(body,token=secret,method='POST')=>handler(new Request('https://example.test',{method,headers:{'x-fwios-probe-token':token},body:JSON.stringify(body)}),secret,mock().fetcher,()=>now,async()=>{},cb);assert.equal((await invoke({assets:['BTC'],diagnostic:'integrity'},'bad')).status,401);for(const b of [{assets:['FAKE'],diagnostic:'integrity'},{assets:['BTC','ETH'],diagnostic:'integrity'},{assets:['BTC'],diagnostic:'unknown'},{assets:['BTC'],diagnostic:'integrity',extra:1}])assert.equal((await invoke(b)).status,400);assert.equal(calls,0);const normal=await (await invoke({assets:['BTC']})).json();assert.equal(normal.mode,'MANUAL_TECHNICAL_ANALYSIS_DRAFT');assert.equal('integrity' in normal,false);const d=await (await invoke({assets:['BTC'],diagnostic:'integrity'})).json();assert.equal(d.mode,'MANUAL_BTC_INTEGRITY_DIAGNOSTIC');assert.equal(d.integrity.status,'PASS');assert.equal('inputs' in d,false);assert.equal(calls,1)});
 
-
-import {classifyMtf,MTF_VERSION} from './mtf_classifier.ts';
-// Synthetic rule fixtures over real mocked-provider metadata. No market-performance claim.
-const mtfBull={close:120,ema20:110,ema50:100,ema200:90,rsi14:55,macd:3,macd_signal:2,macd_histogram:1,atr14:5};
-const mtfBear={close:80,ema20:90,ema50:100,ema200:110,rsi14:45,macd:-3,macd_signal:-2,macd_histogram:-1,atr14:5};
-const mtfFlat={close:100,ema20:100,ema50:100,ema200:100,rsi14:50,macd:0,macd_signal:0,macd_histogram:0,atr14:0};
-async function mtfFixture(values=[mtfBull,mtfBull,mtfBull]){
- const analysis=await analyzeAsset(client(mock().fetcher),'BTC');
- const selected=structuredClone(analysis.provider_attempts.at(-1));
- selected.frames.forEach((f,i)=>{f.indicators={...values[i]}});
- return {analysis,selected,run:()=>classifyMtf('BTC',selected,analysis.analysis_id)};
-}
-for(const [name,values,state,confirmation] of [
- ['bull',[mtfBull,mtfBull,mtfBull],'BULLISH_CONFIRMED','BULLISH_CONFIRMATION'],
- ['bear',[mtfBear,mtfBear,mtfBear],'BEARISH_CONFIRMED','BEARISH_CONFIRMATION'],
- ['recovery',[mtfBear,mtfBull,mtfBull],'RECOVERY_UNCONFIRMED','NO_CONFIRMED_SETUP'],
- ['pullback',[mtfBull,mtfBear,mtfBear],'PULLBACK_UNCONFIRMED','NO_CONFIRMED_SETUP'],
- ['mixed',[mtfBull,mtfBear,mtfBull],'MIXED_OR_NEUTRAL','NO_CONFIRMED_SETUP'],
- ['flat',[mtfFlat,mtfFlat,mtfFlat],'MIXED_OR_NEUTRAL','NO_CONFIRMED_SETUP']
-])test('MTF v0.3 '+name,async()=>{
- const x=await mtfFixture(values),v=x.run();
- assert.equal(v.status,'CLASSIFIED');assert.equal(v.framework_version,MTF_VERSION);
- assert.equal(v.market_state,state);assert.equal(v.confirmation,confirmation);
- assert.equal(v.input_analysis_id,x.analysis.analysis_id);
- assert.equal(v.auto_trade,false);assert.equal(v.portfolio_mutation,false);
- assert.equal(v.production_activation,false);assert.equal(v.chart_annotations_allowed,false);
-});
-for(const [name,patch,reason] of [
- ['missing frame',s=>s.frames.pop(),'INVALID_SELECTED_IDENTITY_OR_TIMEFRAMES'],
- ['duplicate frame',s=>s.frames[1].tf='1W','MISSING_DUPLICATE_OR_INVALID_TIMEFRAME'],
- ['bad quality',s=>s.frames[1].status='DATA_INCOMPLETE','MISSING_DUPLICATE_OR_INVALID_TIMEFRAME'],
- ['limited weekly',s=>{s.frames[0].warmup_status='LIMITED';s.frames[0].closed_bars=282},'LIMITED_HISTORY_NO_CLASSIFICATION'],
- ['invalid count',s=>s.frames[0].closed_bars=Infinity,'LIMITED_HISTORY_NO_CLASSIFICATION'],
- ['mixed provider',s=>s.frames[1].provenance.market_source.provider='okx','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
- ['wrong instrument',s=>s.frames[1].provenance.market_source.instrument='ETHUSDT','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
- ['stale',s=>s.frames[2].provenance.temporal.freshness_status='NOT_FRESH','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
- ['wrong close',s=>s.frames[2].last_close='2026-12-01T00:00:00.000Z','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
- ['missing digest',s=>s.frames[0].provenance.dataset_fingerprint=null,'INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
- ['bad indicator',s=>s.frames[1].indicators.rsi14=NaN,'INVALID_INDICATOR_INPUT'],
- ['RSI outside range',s=>s.frames[1].indicators.rsi14=101,'INVALID_INDICATOR_INPUT'],
- ['inconsistent MACD',s=>s.frames[1].indicators.macd_histogram=2,'INVALID_INDICATOR_INPUT'],
- ['negative ATR',s=>s.frames[2].indicators.atr14=-1,'INVALID_INDICATOR_INPUT']
-])test('MTF v0.3 blocks '+name,async()=>{
- const x=await mtfFixture();patch(x.selected);const v=x.run();
- assert.equal(v.status,'DATA_INCOMPLETE');assert.equal(v.market_state,null);
- assert.equal(v.confirmation,null);assert.deepEqual(v.frames,[]);assert.equal(v.reason,reason);
-});
-test('MTF v0.3 RSI exact boundaries and strict EMA/MACD alignment',async()=>{
- const x=await mtfFixture();assert.equal(x.run().market_state,'BULLISH_CONFIRMED');
- x.selected.frames[2].indicators.rsi14=54.999;assert.equal(x.run().market_state,'MIXED_OR_NEUTRAL');
- x.selected.frames[2].indicators.rsi14=55;x.selected.frames[2].indicators.close=110;
- assert.equal(x.run().market_state,'MIXED_OR_NEUTRAL');
- x.selected.frames[2].indicators.close=120;x.selected.frames[2].indicators.macd_signal=3;
- x.selected.frames[2].indicators.macd_histogram=0;assert.equal(x.run().market_state,'MIXED_OR_NEUTRAL');
- const y=await mtfFixture([mtfBear,mtfBear,mtfBear]);y.selected.frames[2].indicators.rsi14=45.001;
- assert.equal(y.run().market_state,'MIXED_OR_NEUTRAL');
-});
-test('MTF v0.3 zero ATR has no directional confirmation or divide by zero',async()=>{
- const x=await mtfFixture();x.selected.frames[2].indicators.atr14=0;const v=x.run();
- assert.equal(v.market_state,'MIXED_OR_NEUTRAL');assert.equal(v.frames[2].ema_spread_atr,null);assert.equal(v.frames[2].atr_pct,0);
-});
-test('MTF v0.3 integration full data, fallback, limited history and failure keep canonical state locked',async()=>{
- for(const options of [{},{failBy:true},{weekly:282},{failBy:true,failOk:true}]){
-  const x=await analyzeAsset(client(mock(options).fetcher),'BTC'),v=x.mtf_classification;
-  assert.equal(x.market_state,'DATA_INCOMPLETE');assert.equal(v.input_analysis_id,x.analysis_id);
-  if(options.weekly||options.failOk){assert.equal(v.status,'DATA_INCOMPLETE');assert.equal(v.market_state,null);}
-  else {assert.equal(v.status,'CLASSIFIED');assert.ok(v.market_state);assert.equal(v.frames.length,3);}
- }
-});
-test('MTF v0.3 invalid analysis id fails closed',async()=>{
- const x=await mtfFixture();const v=classifyMtf('BTC',x.selected,null);
- assert.equal(v.status,'DATA_INCOMPLETE');assert.equal(v.market_state,null);assert.equal(v.confirmation,null);
-});
 
 test('Phase 5.8 all six assets authenticated single-asset diagnostic',async()=>{
  for(const asset of ASSETS){
@@ -376,7 +303,7 @@ test('Phase 5.8 all six assets authenticated single-asset diagnostic',async()=>{
   assert.equal(d.integrity.exact_input_reproduction.frames.length,3);
   assert.equal(d.integrity.independent_numerical.frames.length,3);
   assert.ok(d.integrity.independent_numerical.frames.every(f=>f.checks.length===9&&f.checks.every(c=>c.status==='PASS')));
-  assert.equal(a.mtf_classification.status,'CLASSIFIED');assert.equal(a.market_state,'DATA_INCOMPLETE');
+  assert.equal(a.market_context.status,'CLASSIFIED');assert.equal(a.schema_version,'ta-context-v2');
   assert.equal(d.auto_trade,false);assert.equal(d.database_mutation,false);assert.equal(d.production_activation,false);
   assert.equal(d.integrity.raw_ohlcv_exported,false);assert.equal(d.integrity.raw_ohlcv_persisted,false);
   assert.equal('inputs' in d,false);assert.equal('bars' in a,false);
@@ -386,99 +313,113 @@ test('Phase 5.8 all six assets authenticated single-asset diagnostic',async()=>{
 test('Phase 5.8 non-BTC limited history and full-asset fallback remain fail closed',async()=>{
  const d=await runIntegrityDiagnostic(mock({failBy:true,weekly:282}).fetcher,()=>now,async()=>{},'HBAR');
  assert.equal(d.results[0].asset,'HBAR');assert.equal(d.results[0].exchange,'okx');assert.equal(d.results[0].instrument,'HBAR-USDT');
- assert.equal(d.integrity.status,'PASS');assert.equal(d.results[0].mtf_classification.status,'DATA_INCOMPLETE');
- assert.equal(d.results[0].mtf_classification.market_state,null);
+ assert.equal(d.integrity.status,'PASS');assert.equal(d.results[0].market_context.status,'CLASSIFIED');
+ assert.equal(d.results[0].history_quality,'LIMITED');
  const e=await runIntegrityDiagnostic(mock({failBy:true,failOk:true}).fetcher,()=>now,async()=>{},'ETH');
- assert.equal(e.integrity.status,'NOT_VERIFIED');assert.equal(e.results[0].mtf_classification.market_state,null);
+ assert.equal(e.integrity.status,'NOT_VERIFIED');assert.equal(e.results[0].market_context.regime,null);
 });
 
 
-import {classifyAdaptiveMtf,ADAPTIVE_MTF_VERSION} from './mtf_classifier.ts';
-async function adaptiveFixture(weekly=282,values=[mtfBull,mtfBull,mtfBull],opts={}){
- const analysis=await analyzeAsset(client(mock({weekly,...opts}).fetcher),'BTC');
- const selected=structuredClone(analysis.provider_attempts.at(-1));
+
+import {classifyContext,CONTEXT_VERSION} from './mtf_classifier.ts';
+const mtfBull={close:120,ema20:110,ema50:100,ema200:90,rsi14:55,macd:3,macd_signal:2,macd_histogram:1,atr14:5};
+const mtfBear={close:80,ema20:90,ema50:100,ema200:110,rsi14:45,macd:-3,macd_signal:-2,macd_histogram:-1,atr14:5};
+const mtfFlat={close:100,ema20:100,ema50:100,ema200:100,rsi14:50,macd:0,macd_signal:0,macd_histogram:0,atr14:0};
+async function contextFixture(values=[mtfBull,mtfBull,mtfBull],opts={}){
+ const analysis=await analyzeAsset(client(mock(opts).fetcher),'BTC');
+ const selected={exchange:analysis.exchange,instrument:analysis.instrument,status:analysis.quality_status,
+   exchange_asof:analysis.frames[0].provenance.temporal.exchange_snapshot_at,frames:structuredClone(analysis.frames)};
  selected.frames.forEach((f,i)=>{f.indicators={...values[i]}});
- return {analysis,selected,run:()=>classifyAdaptiveMtf('BTC',selected,analysis.analysis_id)};
+ return {analysis,selected,run:()=>classifyContext('BTC',selected,analysis.analysis_id)};
 }
-for(const n of [200,257,267,274,280,282,599])test('adaptive v0.4 limited weekly '+n,async()=>{
- const x=await adaptiveFixture(n),v=x.run();
- assert.equal(v.framework_version,ADAPTIVE_MTF_VERSION);
- assert.equal(v.status,'CLASSIFIED_LIMITED_HISTORY');assert.equal(v.market_state,'BULLISH_ALIGNED_LIMITED_WEEKLY');
- assert.equal(v.confirmation,'NO_CONFIRMED_SETUP');assert.equal(v.weekly_history.closed_bars,n);
- assert.equal(v.weekly_history.ema200_seed_weight,Math.pow(199/201,n-200));
- assert.equal(v.weekly_history.ema200_used_for_trend,false);
- assert.equal(v.frames[0].trend_basis,'CLOSE_EMA20_EMA50');assert.equal(v.frames[0].ema_spread_atr,null);
- assert.equal(v.frames[0].limited_alignment,'BULLISH');assert.equal(v.frames[0].confirmation,'NEUTRAL');
- assert.equal(classifyMtf('BTC',x.selected,x.analysis.analysis_id).market_state,null);
- assert.equal(v.production_activation,false);
-});
-test('adaptive v0.4 full 600-bar history preserves strict result',async()=>{
- const x=await adaptiveFixture(600),v=x.run(),strict=classifyMtf('BTC',x.selected,x.analysis.analysis_id);
- assert.equal(v.status,'CLASSIFIED');assert.equal(v.market_state,strict.market_state);
- assert.equal(v.confirmation,'BULLISH_CONFIRMATION');assert.equal(v.weekly_history.ema200_used_for_trend,true);
- assert.equal(v.frames[0].trend_basis,'CLOSE_EMA20_EMA50_EMA200');
-});
-test('adaptive v0.4 weekly EMA200 has no influence on limited classification',async()=>{
- const x=await adaptiveFixture(282,[{...mtfBear,ema200:30},mtfBear,mtfBear]);
- const v=x.run();assert.equal(v.market_state,'BEARISH_ALIGNED_LIMITED_WEEKLY');
- x.selected.frames[0].indicators.ema200=100000;
- assert.deepEqual(x.run(),v);
-});
-test('adaptive v0.4 all bearish trend with daily momentum conflict is descriptive only',async()=>{
- const x=await adaptiveFixture(282,[{...mtfBear,ema200:30},{...mtfBear,macd_signal:-4,macd_histogram:1},mtfBear]);
- const v=x.run();assert.equal(v.market_state,'BEARISH_TREND_LIMITED_WEEKLY');
- assert.equal(v.frames[1].momentum,'NEUTRAL');assert.equal(v.confirmation,'NO_CONFIRMED_SETUP');
-});
-test('adaptive v0.4 bullish trend without aligned momentum is descriptive only',async()=>{
- const x=await adaptiveFixture(282,[{...mtfBull,ema200:150},{...mtfBull,macd_signal:4,macd_histogram:-1},mtfBull]);
- assert.equal(x.run().market_state,'BULLISH_TREND_LIMITED_WEEKLY');
- assert.equal(x.run().confirmation,'NO_CONFIRMED_SETUP');
-});
-for(const [name,values,expected] of [
- ['recovery',[mtfBear,mtfBull,mtfBull],'RECOVERY_UNCONFIRMED_LIMITED_WEEKLY'],
- ['pullback',[mtfBull,mtfBear,mtfBear],'PULLBACK_UNCONFIRMED_LIMITED_WEEKLY'],
- ['mixed',[mtfBull,mtfBear,mtfBull],'MIXED_OR_NEUTRAL_LIMITED_WEEKLY'],
- ['flat',[mtfFlat,mtfFlat,mtfFlat],'MIXED_OR_NEUTRAL_LIMITED_WEEKLY']
-])test('adaptive v0.4 '+name,async()=>{
- const x=await adaptiveFixture(282,values),v=x.run();assert.equal(v.market_state,expected);
- assert.equal(v.confirmation,'NO_CONFIRMED_SETUP');assert.equal(v.status,'CLASSIFIED_LIMITED_HISTORY');
+for(const [name,values,regime,tactical,timing,confirmation] of [
+ ['bull',[mtfBull,mtfBull,mtfBull],'BULLISH','TREND_CONTINUATION','BULLISH','BULLISH_CONFIRMATION'],
+ ['bear',[mtfBear,mtfBear,mtfBear],'BEARISH','TREND_CONTINUATION','BEARISH','BEARISH_CONFIRMATION'],
+ ['recovery',[mtfBear,mtfBull,mtfBull],'BEARISH','POTENTIAL_RECOVERY','BULLISH','NO_CONFIRMED_SETUP'],
+ ['pullback',[mtfBull,mtfBear,mtfBear],'BULLISH','POTENTIAL_PULLBACK','BEARISH','NO_CONFIRMED_SETUP'],
+ ['recovery with contrary timing',[mtfBear,mtfBull,mtfBear],'BEARISH','POTENTIAL_RECOVERY','BEARISH','NO_CONFIRMED_SETUP'],
+ ['flat',[mtfFlat,mtfFlat,mtfFlat],'NEUTRAL','MIXED_OR_NEUTRAL','NEUTRAL','NO_CONFIRMED_SETUP']
+])test('context hierarchy '+name,async()=>{
+ const x=await contextFixture(values),v=x.run();
+ assert.equal(v.status,'CLASSIFIED');assert.equal(v.framework_version,CONTEXT_VERSION);
+ assert.equal(v.regime,regime);assert.equal(v.tactical_setup,tactical);assert.equal(v.timing,timing);assert.equal(v.confirmation,confirmation);
 });
 for(const [name,patch,reason] of [
- ['unverified exhausted',s=>s.frames[0].history_exhausted=false,'WEEKLY_HISTORY_NOT_VERIFIED_EXHAUSTED'],
- ['page cap',s=>s.frames[0].history_limit_reached=true,'WEEKLY_HISTORY_NOT_VERIFIED_EXHAUSTED'],
- ['seed mismatch',s=>s.frames[0].ema200_seed_weight=0,'INVALID_WEEKLY_WARMUP_METADATA'],
- ['limited daily',s=>{s.frames[1].closed_bars=599;s.frames[1].warmup_status='LIMITED';s.frames[1].target_600_met=false},'LIMITED_HISTORY_NO_CLASSIFICATION'],
- ['limited 4H',s=>{s.frames[2].closed_bars=599;s.frames[2].warmup_status='LIMITED';s.frames[2].target_600_met=false},'LIMITED_HISTORY_NO_CLASSIFICATION'],
- ['below minimum',s=>s.frames[0].closed_bars=199,'LIMITED_HISTORY_NO_CLASSIFICATION'],
- ['stale',s=>s.frames[0].provenance.temporal.freshness_status='NOT_FRESH','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
- ['wrong venue',s=>s.frames[0].provenance.market_source.provider='okx','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
- ['invalid indicator',s=>s.frames[0].indicators.ema200=NaN,'INVALID_INDICATOR_INPUT'],
- ['duplicate',s=>s.frames[2].tf='1W','MISSING_DUPLICATE_OR_INVALID_TIMEFRAME']
-])test('adaptive v0.4 blocks '+name,async()=>{
- const x=await adaptiveFixture();patch(x.selected);const v=x.run();
- assert.equal(v.status,'DATA_INCOMPLETE');assert.equal(v.market_state,null);assert.equal(v.confirmation,null);
- assert.equal(v.reason,reason);assert.deepEqual(v.frames,[]);
+ ['missing frame',s=>s.frames.pop(),'INVALID_SELECTED_IDENTITY_OR_TIMEFRAMES'],
+ ['duplicate frame',s=>s.frames[1].tf='1W','MISSING_DUPLICATE_OR_INVALID_TIMEFRAME'],
+ ['bad quality',s=>s.frames[1].status='DATA_INCOMPLETE','MISSING_DUPLICATE_OR_INVALID_TIMEFRAME'],
+ ['below minimum',s=>s.frames[0].closed_bars=199,'MINIMUM_OR_INVALID_HISTORY'],
+ ['invalid count',s=>s.frames[0].closed_bars=Infinity,'MINIMUM_OR_INVALID_HISTORY'],
+ ['mixed provider',s=>s.frames[1].provenance.market_source.provider='okx','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['wrong instrument',s=>s.frames[1].provenance.market_source.instrument='ETHUSDT','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['stale',s=>s.frames[2].provenance.temporal.freshness_status='NOT_FRESH','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['wrong close',s=>s.frames[2].last_close='2026-12-01T00:00:00.000Z','INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['missing digest',s=>s.frames[0].provenance.dataset_fingerprint=null,'INVALID_PROVENANCE_OR_CLOSED_WINDOW'],
+ ['bad indicator',s=>s.frames[1].indicators.rsi14=NaN,'INVALID_INDICATOR_INPUT'],
+ ['bad EMA200',s=>s.frames[0].indicators.ema200=NaN,'INVALID_INDICATOR_INPUT'],
+ ['RSI outside range',s=>s.frames[1].indicators.rsi14=101,'INVALID_INDICATOR_INPUT'],
+ ['inconsistent MACD',s=>s.frames[1].indicators.macd_histogram=2,'INVALID_INDICATOR_INPUT'],
+ ['negative ATR',s=>s.frames[2].indicators.atr14=-1,'INVALID_INDICATOR_INPUT']
+])test('context hard gate '+name,async()=>{
+ const x=await contextFixture();patch(x.selected);const v=x.run();
+ assert.equal(v.status,'DATA_INCOMPLETE');assert.equal(v.regime,null);assert.equal(v.confirmation,null);assert.deepEqual(v.frames,[]);assert.equal(v.reason,reason);
 });
-test('adaptive v0.4 integration all six historical weekly counts, synthetic OHLCV',async()=>{
+test('context invalid analysis ID remains fail closed',async()=>{
+ const x=await contextFixture();assert.equal(classifyContext('BTC',x.selected,null).status,'DATA_INCOMPLETE');
+});
+for(const n of [200,257,267,274,280,282,599,600])test('context history boundary '+n,async()=>{
+ const x=await contextFixture(undefined,{weekly:n}),v=x.run(),limited=n<600;
+ assert.equal(v.status,'CLASSIFIED');assert.equal(v.regime,'BULLISH');
+ assert.equal(v.frames[0].ema200_used_for_trend,!limited);assert.equal(v.frames[0].indicator_availability,'AVAILABLE');
+ assert.equal(v.frames[0].ema200_quality,limited?'LIMITED':'TARGET_MET');
+ assert.equal(v.confirmation,limited?'NO_CONFIRMED_SETUP':'BULLISH_CONFIRMATION');
+ assert.equal(x.analysis.frames[0].ema200_seed_weight,Math.pow(199/201,n-200));
+ assert.equal(v.warnings.includes('1W:EMA200_WARMUP_LIMITED'),limited);
+});
+for(const [tf,opts] of [['1D',{daily:599}],['4H',{fourHour:200}]])test('limited shorter frame '+tf,async()=>{
+ const x=await contextFixture(undefined,opts),v=x.run(),f=v.frames.find(f=>f.tf===tf);
+ assert.equal(v.status,'CLASSIFIED');assert.equal(f.ema200_used_for_trend,false);assert.equal(f.indicator_availability,'AVAILABLE');
+ assert.equal(v.confirmation,'NO_CONFIRMED_SETUP');assert.equal(x.analysis.quality_status,'PASS');
+});
+test('history not exhausted is warning not a gate',async()=>{
+ const x=await contextFixture(undefined,{weekly:282});x.selected.frames[0].history_exhausted=false;x.selected.frames[0].history_limit_reached=true;
+ const v=x.run();assert.equal(v.status,'CLASSIFIED');assert.ok(v.warnings.includes('1W:HISTORY_TARGET_NOT_MET'));
+});
+test('seed metadata is produced once and not a classifier gate',async()=>{
+ const x=await contextFixture(undefined,{weekly:282});const v=x.run();x.selected.frames[0].ema200_seed_weight=0;
+ assert.deepEqual(x.run(),v);
+});
+test('limited EMA200 value does not affect trend',async()=>{
+ const x=await contextFixture([mtfBear,mtfBear,mtfBear],{weekly:282});const v=x.run();
+ x.selected.frames[0].indicators.ema200=100000;assert.deepEqual(x.run(),v);
+});
+test('RSI thresholds, strict alignment and zero ATR',async()=>{
+ const x=await contextFixture();assert.equal(x.run().confirmation,'BULLISH_CONFIRMATION');
+ x.selected.frames[2].indicators.rsi14=54.999;assert.equal(x.run().frames[2].momentum,'NEUTRAL');assert.equal(x.run().confirmation,'NO_CONFIRMED_SETUP');
+ x.selected.frames[2].indicators.rsi14=55;x.selected.frames[2].indicators.close=110;assert.equal(x.run().frames[2].trend,'NEUTRAL');
+ x.selected.frames[2].indicators.close=120;x.selected.frames[2].indicators.macd_signal=3;x.selected.frames[2].indicators.macd_histogram=0;
+ assert.equal(x.run().frames[2].momentum,'NEUTRAL');
+ const y=await contextFixture([mtfBear,mtfBear,mtfBear]);assert.equal(y.run().confirmation,'BEARISH_CONFIRMATION');
+ y.selected.frames[2].indicators.rsi14=45.001;assert.equal(y.run().frames[2].momentum,'NEUTRAL');
+ const z=await contextFixture();z.selected.frames[2].indicators.atr14=0;
+ assert.equal(z.run().frames[2].atr_pct,0);assert.equal(z.run().frames[2].ema_spread_atr,null);assert.equal(z.run().confirmation,'NO_CONFIRMED_SETUP');
+});
+test('all six historical weekly counts retain context and no duplicated selected frames',async()=>{
  for(const [asset,n] of [['BTC',282],['ETH',282],['XRP',280],['SOL',267],['DOGE',274],['HBAR',257]]){
   const a=await analyzeAsset(client(mock({weekly:n}).fetcher),asset);
-  assert.equal(a.quality_status,'PASS');assert.equal(a.mtf_classification.market_state,null);
-  assert.equal(a.mtf_adaptive_classification.status,'CLASSIFIED_LIMITED_HISTORY');
-  assert.equal(a.mtf_adaptive_classification.weekly_history.closed_bars,n);
-  assert.equal(a.mtf_adaptive_classification.confirmation,'NO_CONFIRMED_SETUP');
-  assert.equal(a.market_state,'DATA_INCOMPLETE');assert.equal(a.provisional_market_state,null);
+  assert.equal(a.quality_status,'PASS');assert.equal(a.history_quality,'LIMITED');assert.equal(a.market_context.status,'CLASSIFIED');
+  assert.equal(a.market_context.confirmation,'NO_CONFIRMED_SETUP');assert.equal(a.frames[0].closed_bars,n);
+  assert.ok(a.frames.every(f=>f.indicators&&f.context));assert.ok(a.provider_attempts.every(p=>!('frames' in p)&&p.frame_status.every(f=>!('indicators' in f))));
+  for(const key of ['mtf_classification','mtf_adaptive_classification','provisional_market_state','market_state'])assert.equal(key in a,false);
  }
 });
-test('adaptive v0.4 numerical integrity diagnostic preserves limited mode on fallback',async()=>{
+test('context numerical diagnostic fallback limited history',async()=>{
  const d=await runIntegrityDiagnostic(mock({failBy:true,weekly:257}).fetcher,()=>now,async()=>{},'HBAR');
- assert.equal(d.integrity.status,'PASS');assert.equal(d.results[0].exchange,'okx');
- assert.equal(d.results[0].mtf_adaptive_classification.status,'CLASSIFIED_LIMITED_HISTORY');
- assert.equal(d.results[0].mtf_adaptive_classification.confirmation,'NO_CONFIRMED_SETUP');
- assert.equal(d.results[0].mtf_classification.status,'DATA_INCOMPLETE');
- assert.equal(d.results[0].market_state,'DATA_INCOMPLETE');assert.equal(d.auto_trade,false);
+ assert.equal(d.integrity.status,'PASS');assert.equal(d.results[0].exchange,'okx');assert.equal(d.results[0].market_context.status,'CLASSIFIED');
+ assert.equal(d.results[0].market_context.confirmation,'NO_CONFIRMED_SETUP');assert.equal(d.chart_annotations_allowed,false);assert.equal(d.auto_trade,false);
 });
-test('adaptive v0.4 both providers fail closed',async()=>{
+test('context both providers fail closed; no selected data or ID',async()=>{
  const a=await analyzeAsset(client(mock({failBy:true,failOk:true}).fetcher),'BTC');
- assert.equal(a.mtf_adaptive_classification.status,'DATA_INCOMPLETE');
- assert.equal(a.mtf_adaptive_classification.market_state,null);
+ assert.equal(a.quality_status,'DATA_INCOMPLETE');assert.equal(a.market_context.status,'DATA_INCOMPLETE');assert.equal(a.market_context.regime,null);
+ assert.equal(a.analysis_id,null);assert.deepEqual(a.frames,[]);
 });

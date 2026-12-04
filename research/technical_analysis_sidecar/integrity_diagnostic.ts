@@ -1,3 +1,4 @@
+import {CONTEXT_SCHEMA} from './mtf_classifier.ts';
 import {collectManualAnalysisEvidence,verifyAnalysisInputs} from './visualization_layer.ts';
 import {independentIndicators,compareNumerical,REFERENCE_VERSION,ABS_TOLERANCE} from './numerical_reference.ts';
 import type {Asset} from './engine.ts';
@@ -22,5 +23,5 @@ export async function verifyNumericalEvidence({analysis,inputs}:Evidence){
 export async function runIntegrityDiagnostic(f:typeof fetch,now:()=>number,delay:(ms:number)=>Promise<void>,asset:Asset='BTC'){
  const start=now(),evidence=await collectManualAnalysisEvidence(asset,f,now,delay);
  const integrity=await verifyNumericalEvidence(evidence);
- return {mode:asset==='BTC'?'MANUAL_BTC_INTEGRITY_DIAGNOSTIC':'MANUAL_ASSET_INTEGRITY_DIAGNOSTIC',analysis_timestamp:new Date(start).toISOString(),execution_duration_ms:now()-start,results:[evidence.analysis],integrity,auto_trade:false,portfolio_mutation:false,database_mutation:false,cron_mutation:false,production_activation:false};
+ return {schema_version:CONTEXT_SCHEMA,mode:asset==='BTC'?'MANUAL_BTC_INTEGRITY_DIAGNOSTIC':'MANUAL_ASSET_INTEGRITY_DIAGNOSTIC',analysis_timestamp:new Date(start).toISOString(),execution_duration_ms:now()-start,results:[evidence.analysis],integrity,auto_trade:false,portfolio_mutation:false,database_mutation:false,cron_mutation:false,production_activation:false,chart_annotations_allowed:false,shadow_automation:'OFF',capital_lineage_production_activation:'BLOCKED'};
 }

@@ -18,7 +18,7 @@ export async function verifyChartConsistency(a:Analysis,before:Workspace,after:W
  const finish=(rows:FrameResult[],reason?:string)=>{
   const status=rows.some(r=>r.status==='FAIL')?'FAIL':rows.every(r=>r.status==='PASS')?'PASS':'NOT_VERIFIED';
   return {contract_version:'ta-openmarket-consistency-v1',workspace_id:before.workspaceId,workspace_version:before.version,
-   analysis_id:a.analysis_id,status,chart_annotations_allowed:status==='PASS',reason:reason??null,frames:rows,
+   analysis_id:a.analysis_id,status,chart_annotations_allowed:false,reason:reason??null,frames:rows,
    scope:'EXACT_SELECTED_INPUT_WINDOW_ONLY',indicator_display_parity:'NOT_VERIFIED',production_activation:false};
  };
  const all=(status:FrameResult['status'],reason:string)=>finish(frames.map(tf=>result(tf,status,reason)),reason);

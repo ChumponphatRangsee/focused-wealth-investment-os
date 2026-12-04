@@ -123,7 +123,7 @@ export async function assessVisualization(a:Analysis,inputs:readonly ValidatedIn
  const displayed=ds.filter(d=>d.tf!=='1W');
  const visualizationStatus=displayed.some(d=>d.status==='FAIL')?'FAIL':displayed.every(d=>d.status==='EXACT_WINDOW_MATCH')?'DISPLAYED_WINDOWS_MATCH':displayed.every(d=>d.status==='EXACT_WINDOW_MATCH'||d.status==='SAMPLE_MATCH_ONLY')?'SAMPLE_MATCH_ONLY':'NOT_VERIFIED';
  return {contract_version:'ta-visualization-layer-v1',profile:'FREE_TWO_PANE_1D_4H',analysis_id:a.analysis_id,
-  analysis_integrity:{status:v.status,reason:v.reason,frames:v.frames,source_quality:a.quality_status,canonical_market_state:a.market_state,provisional_market_state:a.provisional_market_state},
+  analysis_integrity:{status:v.status,reason:v.reason,frames:v.frames,source_quality:a.quality_status,market_context:a.market_context},
   visualization:{status:visualizationStatus,configuration_status:configuration,configuration_errors:configurationErrors,workspace_id:before.workspaceId,workspace_version:before.version,frames:ds,indicator_display_parity:'NOT_VERIFIED'},
   full_mtf_chart_parity:'NOT_VERIFIED',chart_annotations_allowed:false,production_activation:false,auto_trade:false,portfolio_mutation:false};
 }
