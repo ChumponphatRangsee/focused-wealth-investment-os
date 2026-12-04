@@ -1,7 +1,7 @@
 export const TF={'1W':[604800000,345600000,'W','1Wutc'],'1D':[86400000,0,'D','1Dutc'],'4H':[14400000,0,'240','4H']} as const;
 export type Tf=keyof typeof TF; export type Provider='bybit'|'okx';
 export const ASSETS=['BTC','ETH','XRP','SOL','DOGE','HBAR'] as const;
-export type Asset=typeof ASSETS[number]; export type Bar={t:number;c:number;closed:boolean};
+export type Asset=typeof ASSETS[number]; export type Bar={t:number;o:number;h:number;l:number;c:number;v:number;closed:boolean};
 export const TARGET=600, MIN=200;
 export const iso=(t:number)=>new Date(t).toISOString();
 export function fail(s:string):never{throw new Error(s)}
@@ -32,7 +32,7 @@ export function parsePage(p:Provider,a:Asset,tf:Tf,x:any,asof:number,limit:numbe
  if(t>=prev)fail(t===prev?'DUPLICATE_TIMESTAMP':'PAGE_ORDER');prev=t;if(cursor!==undefined&&t>=cursor)fail('CURSOR_NOT_EXCLUSIVE');
  if(Math.min(o,h,l,c)<=0||v<0||h<Math.max(o,l,c)||l>Math.min(o,c))fail('BAD_OHLCV');
  if(p==='okx'&&(!['0','1'].includes(r[8])||(r[8]==='1')!==(t+step<=asof)))fail('BAD_CANDLE_CONFIRMATION');
- return {t,c,closed:t+step<=asof};});
+ return {t,o,h,l,c,v,closed:t+step<=asof};});
 }
 export function quality(bars:Bar[],tf:Tf,asof:number){const [s]=TF[tf],reasons:string[]=[];const last=bars.at(-1);
  if(!last||last.t!==boundary(tf,asof)-s)reasons.push('STALE_OR_MISSING_LATEST');
@@ -42,6 +42,27 @@ export function quality(bars:Bar[],tf:Tf,asof:number){const [s]=TF[tf],reasons:s
 export function emaSeries(v:number[],n:number){if(!Number.isInteger(n)||n<1||v.length<n||!v.every(Number.isFinite))fail('INVALID_EMA_INPUT');let y=v.slice(0,n).reduce((a,b)=>a+b,0)/n;const out=[y],a=2/(n+1);for(const x of v.slice(n)){y+=(x-y)*a;out.push(y)}return out}
 export function rsi(v:number[],n=14){if(!Number.isInteger(n)||n<1||v.length<=n||!v.every(Number.isFinite))fail('INVALID_RSI_INPUT');let g=0,l=0;for(let i=1;i<=n;i++){const d=v[i]-v[i-1];g+=Math.max(d,0);l+=Math.max(-d,0)}g/=n;l/=n;for(let i=n+1;i<v.length;i++){const d=v[i]-v[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n}return g===0&&l===0?50:l===0?100:g===0?0:100-100/(1+g/l)}
 export function indicators(v:number[]){if(v.length<MIN||v.some(x=>!Number.isFinite(x)||x<=0))fail('INVALID_INDICATOR_INPUT');const fast=emaSeries(v,12),slow=emaSeries(v,26),line=slow.map((x,i)=>fast[i+14]-x),signal=emaSeries(line,9).at(-1)!,macd=line.at(-1)!;const out={close:v.at(-1)!,ema20:emaSeries(v,20).at(-1)!,ema50:emaSeries(v,50).at(-1)!,ema200:emaSeries(v,200).at(-1)!,rsi14:rsi(v),macd,macd_signal:signal,macd_histogram:macd-signal};if(!Object.values(out).every(Number.isFinite))fail('NONFINITE_INDICATOR');return out}
+// Phase 5.7.4: Wilder ATR, in quote-currency units, on ascending closed bars.
+export const INDICATOR_VERSION='sma-seeded-ema-wilder-rsi-macd-atr-0.2';
+export function atr(bars:readonly Bar[],n=14):number{
+ if(!Number.isInteger(n)||n<1||bars.length<n)fail('INVALID_ATR_INPUT');
+ let previousClose:number|undefined,previousTime:number|undefined,seed=0,value=0;
+ for(let i=0;i<bars.length;i++){
+  const {t,o,h,l,c,v,closed}=bars[i];
+  if(!closed||!Number.isSafeInteger(t)||t<0||(previousTime!==undefined&&t<=previousTime)||![o,h,l,c,v].every(Number.isFinite)||Math.min(o,h,l,c)<=0||v<0||h<Math.max(o,l,c)||l>Math.min(o,c))fail('INVALID_ATR_INPUT');
+  const tr=previousClose===undefined?h-l:Math.max(h-l,Math.abs(h-previousClose),Math.abs(l-previousClose));
+  if(!Number.isFinite(tr))fail('NONFINITE_ATR');
+  if(i<n){seed+=tr;if(i===n-1)value=seed/n;}
+  else value=(value*(n-1)+tr)/n;
+  previousClose=c;previousTime=t;
+ }
+ if(!Number.isFinite(value)||value<0)fail('NONFINITE_ATR');
+ return value;
+}
+export function indicatorsFromBars(bars:Bar[]){
+ const base=indicators(bars.map(b=>b.c));
+ return {...base,atr14:atr(bars)};
+}
 export type Indicators=ReturnType<typeof indicators>;
 // Newly authored descriptive draft; NOT original MTF v0.2.
 export function provisional(m:Record<Tf,Indicators>){const a=Object.values(m);if(a.every(x=>x.close>x.ema200&&x.ema20>x.ema50&&x.ema50>x.ema200&&x.rsi14>=50&&x.macd_histogram>=0))return 'BULLISH';if(a.every(x=>x.close<x.ema200&&x.ema20<x.ema50&&x.ema50<x.ema200&&x.rsi14<=50&&x.macd_histogram<=0))return 'BEARISH';if(m['1W'].close<m['1W'].ema200&&[m['1D'],m['4H']].every(x=>x.close>x.ema20&&x.rsi14>50&&x.macd_histogram>0))return 'RECOVERY';return 'NEUTRAL'}

@@ -1,4 +1,4 @@
-contract_id: FWIOS-TA-SIDECAR-DRAFT-0.1
+contract_id: FWIOS-TA-SIDECAR-DRAFT-0.2
 status: OFFLINE_CANDIDATE_NOT_DEPLOYED
 base_main: 4741418118f395fe8207cb9e8ccfa4bdc8784416
 supabase_project: ysjbmeukwbfnxnwqchuq
@@ -29,6 +29,21 @@ indicator_seed: SMA
 rsi_smoothing: Wilder
 flat_rsi: 50
 macd_periods: [12, 26, 9]
+indicator_version: sma-seeded-ema-wilder-rsi-macd-atr-0.2
+normalized_internal_bar_fields: [t, o, h, l, c, v, closed]
+atr:
+  output_field: atr14
+  period: 14
+  unit: quote_currency
+  first_true_range: high_minus_low
+  subsequent_true_range: max_high_low_high_previous_close_low_previous_close_absolute
+  seed: SMA_first_14_true_ranges
+  smoothing: Wilder
+  input: ascending_closed_same_exchange_OHLCV
+  zero_range_valid: true
+  output_precision: unrounded_float64
+  changes_close_only_indicators: false
+phase_5_7_3_data_failure_simulation: SKIPPED_BY_USER_NOT_VERIFIED
 original_mtf_v02: NOT_RECOVERED
 canonical_market_state: DATA_INCOMPLETE
 provisional_classifier: descriptive-mtf-draft-0.1
