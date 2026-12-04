@@ -133,7 +133,11 @@ visualization_layer:
 
 live_integrity_diagnostic:
   status: CANDIDATE_NOT_DEPLOYED
-  request: {assets: [BTC], diagnostic: integrity}
+  request: {assets: [ONE_ALLOWLISTED_ASSET], diagnostic: integrity}
+  allowed_assets: [BTC, ETH, XRP, SOL, DOGE, HBAR]
+  max_assets_per_diagnostic_invocation: 1
+  live_multi_asset_validation: NOT_VERIFIED
+  request_sequence: six_separate_manual_invocations_no_background_schedule
   authentication: existing_JWT_and_probe_token
   execution: manual_only
   original_input_capture: transient_selected_provider_only

@@ -288,7 +288,7 @@ test('INTEGRITY limited weekly input reproduces but does not classify',async()=>
 test('INTEGRITY missing or tampered captured data cannot pass',async()=>{const x=await vizFixture();assert.equal((await verifyNumericalEvidence({...x,inputs:x.inputs.slice(1)})).status,'NOT_VERIFIED');const a=structuredClone(x.analysis);a.frames[0].indicators.ema20+=1;assert.equal((await verifyNumericalEvidence({analysis:a,inputs:x.inputs})).status,'FAIL')});
 test('INTEGRITY fallback retains only selected provider',async()=>{const d=await runIntegrityDiagnostic(mock({failBy:true}).fetcher,()=>now,async()=>{});assert.equal(d.results[0].exchange,'okx');assert.equal(d.integrity.status,'PASS')});
 test('INTEGRITY failed provider gate is not numerical pass',async()=>{const d=await runIntegrityDiagnostic(mock({failBy:true,failOk:true}).fetcher,()=>now,async()=>{});assert.equal(d.integrity.status,'NOT_VERIFIED');assert.equal(d.integrity.independent_numerical.frames.length,0)});
-test('INTEGRITY HTTP auth and BTC-only opt in',async()=>{let calls=0;const cb=async(...args)=>{calls++;return runIntegrityDiagnostic(...args)};const invoke=(body,token=secret,method='POST')=>handler(new Request('https://example.test',{method,headers:{'x-fwios-probe-token':token},body:JSON.stringify(body)}),secret,mock().fetcher,()=>now,async()=>{},cb);assert.equal((await invoke({assets:['BTC'],diagnostic:'integrity'},'bad')).status,401);for(const b of [{assets:['ETH'],diagnostic:'integrity'},{assets:['BTC','ETH'],diagnostic:'integrity'},{assets:['BTC'],diagnostic:'unknown'},{assets:['BTC'],diagnostic:'integrity',extra:1}])assert.equal((await invoke(b)).status,400);assert.equal(calls,0);const normal=await (await invoke({assets:['BTC']})).json();assert.equal(normal.mode,'MANUAL_TECHNICAL_ANALYSIS_DRAFT');assert.equal('integrity' in normal,false);const d=await (await invoke({assets:['BTC'],diagnostic:'integrity'})).json();assert.equal(d.mode,'MANUAL_BTC_INTEGRITY_DIAGNOSTIC');assert.equal(d.integrity.status,'PASS');assert.equal('inputs' in d,false);assert.equal(calls,1)});
+test('INTEGRITY HTTP auth and single-asset opt in',async()=>{let calls=0;const cb=async(...args)=>{calls++;return runIntegrityDiagnostic(...args)};const invoke=(body,token=secret,method='POST')=>handler(new Request('https://example.test',{method,headers:{'x-fwios-probe-token':token},body:JSON.stringify(body)}),secret,mock().fetcher,()=>now,async()=>{},cb);assert.equal((await invoke({assets:['BTC'],diagnostic:'integrity'},'bad')).status,401);for(const b of [{assets:['FAKE'],diagnostic:'integrity'},{assets:['BTC','ETH'],diagnostic:'integrity'},{assets:['BTC'],diagnostic:'unknown'},{assets:['BTC'],diagnostic:'integrity',extra:1}])assert.equal((await invoke(b)).status,400);assert.equal(calls,0);const normal=await (await invoke({assets:['BTC']})).json();assert.equal(normal.mode,'MANUAL_TECHNICAL_ANALYSIS_DRAFT');assert.equal('integrity' in normal,false);const d=await (await invoke({assets:['BTC'],diagnostic:'integrity'})).json();assert.equal(d.mode,'MANUAL_BTC_INTEGRITY_DIAGNOSTIC');assert.equal(d.integrity.status,'PASS');assert.equal('inputs' in d,false);assert.equal(calls,1)});
 
 
 import {classifyMtf,MTF_VERSION} from './mtf_classifier.ts';
@@ -362,4 +362,32 @@ test('MTF v0.3 integration full data, fallback, limited history and failure keep
 test('MTF v0.3 invalid analysis id fails closed',async()=>{
  const x=await mtfFixture();const v=classifyMtf('BTC',x.selected,null);
  assert.equal(v.status,'DATA_INCOMPLETE');assert.equal(v.market_state,null);assert.equal(v.confirmation,null);
+});
+
+test('Phase 5.8 all six assets authenticated single-asset diagnostic',async()=>{
+ for(const asset of ASSETS){
+  const {fetcher,calls}=mock();
+  const res=await handler(new Request('https://example.test',{method:'POST',headers:{'x-fwios-probe-token':secret},body:JSON.stringify({assets:[asset],diagnostic:'integrity'})}),secret,fetcher,()=>now,async()=>{},runIntegrityDiagnostic);
+  assert.equal(res.status,200);
+  const d=await res.json(),a=d.results[0];
+  assert.equal(d.mode,asset==='BTC'?'MANUAL_BTC_INTEGRITY_DIAGNOSTIC':'MANUAL_ASSET_INTEGRITY_DIAGNOSTIC');
+  assert.equal(d.results.length,1);assert.equal(a.asset,asset);assert.equal(a.instrument,asset+'USDT');
+  assert.equal(a.quality_status,'PASS');assert.equal(d.integrity.status,'PASS');
+  assert.equal(d.integrity.exact_input_reproduction.frames.length,3);
+  assert.equal(d.integrity.independent_numerical.frames.length,3);
+  assert.ok(d.integrity.independent_numerical.frames.every(f=>f.checks.length===9&&f.checks.every(c=>c.status==='PASS')));
+  assert.equal(a.mtf_classification.status,'CLASSIFIED');assert.equal(a.market_state,'DATA_INCOMPLETE');
+  assert.equal(d.auto_trade,false);assert.equal(d.database_mutation,false);assert.equal(d.production_activation,false);
+  assert.equal(d.integrity.raw_ohlcv_exported,false);assert.equal(d.integrity.raw_ohlcv_persisted,false);
+  assert.equal('inputs' in d,false);assert.equal('bars' in a,false);
+  assert.ok(calls.filter(u=>u.searchParams.has('symbol')).every(u=>u.searchParams.get('symbol')===asset+'USDT'));
+ }
+});
+test('Phase 5.8 non-BTC limited history and full-asset fallback remain fail closed',async()=>{
+ const d=await runIntegrityDiagnostic(mock({failBy:true,weekly:282}).fetcher,()=>now,async()=>{},'HBAR');
+ assert.equal(d.results[0].asset,'HBAR');assert.equal(d.results[0].exchange,'okx');assert.equal(d.results[0].instrument,'HBAR-USDT');
+ assert.equal(d.integrity.status,'PASS');assert.equal(d.results[0].mtf_classification.status,'DATA_INCOMPLETE');
+ assert.equal(d.results[0].mtf_classification.market_state,null);
+ const e=await runIntegrityDiagnostic(mock({failBy:true,failOk:true}).fetcher,()=>now,async()=>{},'ETH');
+ assert.equal(e.integrity.status,'NOT_VERIFIED');assert.equal(e.results[0].mtf_classification.market_state,null);
 });
