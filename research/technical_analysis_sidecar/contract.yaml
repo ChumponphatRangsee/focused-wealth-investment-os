@@ -186,3 +186,24 @@ market_context:
   live_candidate_validation: NOT_VERIFIED
   chart_annotations_allowed: false
   production_activation: false
+
+# User-authorized 2026-12-05: separate code-only manual consumer of deployed v6.
+ai_reasoning:
+  version: ta-reasoning-evidence-v1
+  status: OFFLINE_CANDIDATE_NOT_DEPLOYED
+  live_base: {version: 6, schema: ta-context-v2, commit: d9d650de3dddea43653683a1cdf2717a20a0f921}
+  source: manual_standard_authenticated_sidecar_response
+  consumer: standalone_stdin_cli
+  model_execution: MANUAL_HANDOFF_ONLY
+  automatic_llm_orchestration: NOT_IMPLEMENTED
+  source_authenticity: NOT_INDEPENDENTLY_VERIFIED
+  live_multi_asset_validation: SKIPPED_BY_USER_NOT_VERIFIED
+  reasoning: evidence_linked_weekly_daily_four_hour_and_conditional_scenarios
+  scenario_anchor: fixed_daily_EMA20_EMA50_not_support_resistance_targets_or_orders
+  probability_or_confidence: not_produced
+  predictive_validity: NOT_BACKTESTED
+  raw_ohlcv_persistence: false
+  writes_or_network: false
+  chart_annotations_allowed: false
+  production_activation: false
+  auto_trade: false

@@ -35,6 +35,6 @@ jobs:
       - name: Deno strict typecheck
         run: |
           deno --version
-          deno check index.ts openmarket_consistency.ts visualization_layer.ts
+          deno check index.ts openmarket_consistency.ts visualization_layer.ts reasoning_layer.ts reasoning_cli.ts
       - name: Run offline fixture tests without network permission
         run: deno test --allow-read=reference.json test.mjs

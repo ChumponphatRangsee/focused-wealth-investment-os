@@ -423,3 +423,69 @@ test('context both providers fail closed; no selected data or ID',async()=>{
  assert.equal(a.quality_status,'DATA_INCOMPLETE');assert.equal(a.market_context.status,'DATA_INCOMPLETE');assert.equal(a.market_context.regime,null);
  assert.equal(a.analysis_id,null);assert.deepEqual(a.frames,[]);
 });
+
+import {buildReasoningPacket,createAnalystHandoff,REASONING_VERSION} from './reasoning_layer.ts';
+async function reasoningFixture(options={},assets=['BTC']){
+ const res=await handler(new Request('https://example.test',{method:'POST',headers:{'x-fwios-probe-token':secret},body:JSON.stringify({assets})}),secret,mock(options).fetcher,()=>now,async()=>{});
+ assert.equal(res.status,200);return await res.json();
+}
+test('reasoning real v6 schema via mocked collection preserves evidence identity and levels',async()=>{
+ const x=await reasoningFixture(),before=JSON.stringify(x),out=buildReasoningPacket(x,now),a=out.assets[0];
+ assert.equal(out.reasoning_version,REASONING_VERSION);assert.equal(out.status,'EVIDENCE_READY');assert.equal(a.analysis_id,x.results[0].analysis_id);
+ assert.deepEqual(a.evidence.map(f=>f.id),['BTC:1W','BTC:1D','BTC:4H']);
+ for(const f of a.evidence){const source=x.results[0].frames.find(y=>y.tf===f.tf);assert.equal(f.close,source.indicators.close);assert.equal(f.dataset_fingerprint,source.provenance.dataset_fingerprint);}
+ const d=x.results[0].frames[1].indicators;
+ assert.equal(a.scenarios[0].anchor_usdt,Math.max(d.ema20,d.ema50));assert.equal(a.scenarios[1].anchor_usdt,Math.min(d.ema20,d.ema50));
+ assert.equal(a.scenarios[0].status,'CONDITIONS_OBSERVED');assert.equal(a.scenarios.filter(s=>s.status==='CONDITIONS_OBSERVED').length,1);
+ assert.equal(JSON.stringify(x),before);
+});
+test('reasoning limited weekly history usable but no full confirmation',async()=>{
+ const x=await reasoningFixture({weekly:282}),a=buildReasoningPacket(x,now).assets[0];
+ assert.equal(a.status,'EVIDENCE_READY');assert.equal(a.evidence[0].ema200_used_for_trend,false);assert.equal(a.confirmation,'NO_CONFIRMED_SETUP');
+ assert.ok(a.risks.some(r=>r.code==='EMA200_LIMITED_NOT_USED_FOR_TREND'));
+});
+test('reasoning stale or future snapshots fail closed',async()=>{
+ const x=await reasoningFixture();
+ for(const stamp of [now+TF['4H'][0],now-1]){const a=buildReasoningPacket(x,stamp);assert.notEqual(a.status,'EVIDENCE_READY');}
+ assert.equal(buildReasoningPacket(x,now+TF['4H'][0]).assets[0].scenarios.length,0);
+});
+test('reasoning partial evidence never substitutes failed assets',async()=>{
+ const x=await reasoningFixture({},['BTC','ETH']);const failed=(await reasoningFixture({failBy:true,failOk:true},['ETH'])).results[0];x.results[1]=failed;
+ const y=buildReasoningPacket(x,now);assert.equal(y.status,'PARTIAL_EVIDENCE');assert.equal(y.assets[0].status,'EVIDENCE_READY');
+ assert.equal(y.assets[1].status,'DATA_INCOMPLETE');assert.deepEqual(y.assets[1].scenarios,[]);
+});
+test('reasoning respects unsafe flags, schema, diagnostics and duplicate assets',async()=>{
+ const x=await reasoningFixture();
+ for(const patch of [{auto_trade:true},{chart_annotations_allowed:true},{schema_version:'legacy'},{mode:'MANUAL_BTC_INTEGRITY_DIAGNOSTIC'},{results:[x.results[0],x.results[0]]}])
+  assert.equal(buildReasoningPacket({...x,...patch},now).status,'INPUT_REJECTED');
+});
+test('reasoning malformed frame or tampered classification rejected',async()=>{
+ const x=await reasoningFixture(),y=structuredClone(x);y.results[0].frames[0].indicators.atr14=-1;
+ assert.equal(buildReasoningPacket(y,now).status,'DATA_INCOMPLETE');
+ const z=structuredClone(x);z.results[0].market_context.regime='BEARISH';assert.equal(buildReasoningPacket(z,now).status,'DATA_INCOMPLETE');
+});
+test('reasoning all six assets and full asset fallback',async()=>{
+ const x=await reasoningFixture({failBy:true,weekly:257},ASSETS),out=buildReasoningPacket(x,now);
+ assert.equal(out.status,'EVIDENCE_READY');assert.equal(out.assets.length,6);
+ assert.ok(out.assets.every(a=>a.exchange==='okx'&&a.risks.some(r=>r.code==='OKX_FULL_ASSET_FALLBACK')));
+});
+test('reasoning handoff is bounded, manual, no credentials or untrusted free text',async()=>{
+ const x=await reasoningFixture();x.results[0].warnings=['INJECT_UNTRUSTED_TEXT'];x.api_key='DO_NOT_RELAY';
+ const y=createAnalystHandoff(x,now),s=JSON.stringify(y);
+ assert.equal(y.packet.llm_execution,'MANUAL_HANDOFF_ONLY');assert.equal(y.packet.auto_trade,false);assert.equal(y.packet.production_activation,false);
+ assert.equal(y.packet.live_multi_asset_validation,'SKIPPED_BY_USER_NOT_VERIFIED');
+ assert.ok(y.instructions.includes('evidence IDs'));assert.ok(!s.includes('INJECT_UNTRUSTED_TEXT')&&!s.includes('DO_NOT_RELAY'));
+ assert.equal('bars' in y.packet.assets[0].evidence[0],false);
+});
+test('reasoning bearish and mixed scenarios retain counterevidence',async()=>{
+ const x=await reasoningFixture(),a=x.results[0];
+ for(const [i,values] of [mtfBear,mtfBear,mtfBull].entries())a.frames[i].indicators={...values};
+ const context=classifyContext('BTC',{status:'PASS',exchange:a.exchange,instrument:a.instrument,exchange_asof:a.frames[0].provenance.temporal.exchange_snapshot_at,frames:a.frames},a.analysis_id);
+ const {frames,warnings,...summary}=context;a.market_context=summary;
+ const out=buildReasoningPacket(x,now).assets[0];
+ assert.equal(out.scenarios[1].status,'CONDITIONS_OBSERVED');assert.ok(out.risks.some(r=>r.code==='TIMEFRAME_TREND_DISAGREEMENT'));
+ a.frames[1].indicators={...mtfFlat};
+ const next=classifyContext('BTC',{status:'PASS',exchange:a.exchange,instrument:a.instrument,exchange_asof:a.frames[0].provenance.temporal.exchange_snapshot_at,frames:a.frames},a.analysis_id);
+ const {frames:f2,warnings:w2,...summary2}=next;a.market_context=summary2;
+ assert.equal(buildReasoningPacket(x,now).assets[0].scenarios[2].status,'CONDITIONS_OBSERVED');
+});
