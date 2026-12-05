@@ -436,7 +436,7 @@ test('reasoning real v6 schema via mocked collection preserves evidence identity
  for(const f of a.evidence){const source=x.results[0].frames.find(y=>y.tf===f.tf);assert.equal(f.close,source.indicators.close);assert.equal(f.dataset_fingerprint,source.provenance.dataset_fingerprint);}
  const d=x.results[0].frames[1].indicators;
  assert.equal(a.scenarios[0].anchor_usdt,Math.max(d.ema20,d.ema50));assert.equal(a.scenarios[1].anchor_usdt,Math.min(d.ema20,d.ema50));
- assert.equal(a.scenarios[0].status,'CONDITIONS_OBSERVED');assert.equal(a.scenarios.filter(s=>s.status==='CONDITIONS_OBSERVED').length,1);
+ assert.equal(a.scenarios[0].status,'CONDITIONAL');assert.equal(a.scenarios[2].status,'CONDITIONS_OBSERVED');assert.equal(a.scenarios.filter(s=>s.status==='CONDITIONS_OBSERVED').length,1);
  assert.equal(JSON.stringify(x),before);
 });
 test('reasoning limited weekly history usable but no full confirmation',async()=>{
@@ -488,4 +488,16 @@ test('reasoning bearish and mixed scenarios retain counterevidence',async()=>{
  const next=classifyContext('BTC',{status:'PASS',exchange:a.exchange,instrument:a.instrument,exchange_asof:a.frames[0].provenance.temporal.exchange_snapshot_at,frames:a.frames},a.analysis_id);
  const {frames:f2,warnings:w2,...summary2}=next;a.market_context=summary2;
  assert.equal(buildReasoningPacket(x,now).assets[0].scenarios[2].status,'CONDITIONS_OBSERVED');
+});
+
+test('reasoning bullish scenario requires actual bullish momentum and close above both EMA references',async()=>{
+ const x=await reasoningFixture(),a=x.results[0];
+ for(const f of a.frames)f.indicators={...mtfBull};
+ const {frames,warnings,...summary}=classifyContext('BTC',{status:'PASS',exchange:a.exchange,instrument:a.instrument,exchange_asof:a.frames[0].provenance.temporal.exchange_snapshot_at,frames:a.frames},a.analysis_id);
+ a.market_context=summary;
+ const result=buildReasoningPacket(x,now).assets[0];
+ assert.equal(result.scenarios[0].status,'CONDITIONS_OBSERVED');
+ assert.equal(result.scenarios[1].status,'CONDITIONAL');
+ assert.equal(result.scenarios[2].status,'CONDITIONAL');
+ assert.equal(result.scenarios[0].anchor_usdt,mtfBull.ema20);
 });
