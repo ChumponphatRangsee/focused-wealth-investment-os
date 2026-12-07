@@ -29,8 +29,9 @@ const unwrap=(raw:string,contentType:string,id:number)=>{
  }else{try{messages=[JSON.parse(raw)]}catch{}}
  const message=messages.find(x=>x&&typeof x==='object'&&
    (x as Record<string,unknown>).id===id) as Record<string,unknown>|undefined;
- if(!message||message.error||!message.result||typeof message.result!=='object')
-  throw new Error('INVALID_MCP_RPC_RESULT');
+ if(message?.error)throw new Error('MCP_JSONRPC_ERROR');
+ if(!message||!message.result||typeof message.result!=='object')
+  throw new Error('MCP_INVALID_ENVELOPE');
  return message.result as Record<string,unknown>;
 };
 class McpReadOnlyTransport{
@@ -50,14 +51,26 @@ class McpReadOnlyTransport{
    'accept':'application/json, text/event-stream','content-type':'application/json'});
   if(session?.protocolVersion)headers.set('MCP-Protocol-Version',session.protocolVersion);
   if(session?.sessionId)headers.set('Mcp-Session-Id',session.sessionId);
-  const result=await fetch(MCP_URL,{method:'POST',headers,body:JSON.stringify(payload),
+  let result:Response;
+  try{
+   result=await fetch(MCP_URL,{method:'POST',headers,body:JSON.stringify(payload),
     redirect:'error',cache:'no-store',signal:AbortSignal.timeout(9000)});
-  if(!result.ok)throw new Error('MCP_HTTP_NON_2XX');
+  }catch(error){
+   // Return categories only. Never return raw network exceptions, URLs, or token.
+   if(error instanceof Error&&error.name==='TimeoutError')
+    throw new Error('MCP_REQUEST_TIMEOUT');
+   throw new Error('MCP_NETWORK_FAILURE');
+  }
+  if(!result.ok){
+   const known=[400,401,403,404,405,406,408,413,415,429,500,502,503,504];
+   throw new Error(known.includes(result.status)?
+    'MCP_HTTP_'+result.status:'MCP_HTTP_OTHER');
+  }
   if(notification)return {data:{},sessionId:undefined};
   const size=Number(result.headers.get('content-length')||0);
-  if(size>MAX_BYTES)throw new Error('RESPONSE_TOO_LARGE');
+  if(size>MAX_BYTES)throw new Error('MCP_RESPONSE_TOO_LARGE');
   const raw=await result.text();
-  if(raw.length>MAX_BYTES)throw new Error('RESPONSE_TOO_LARGE');
+  if(raw.length>MAX_BYTES)throw new Error('MCP_RESPONSE_TOO_LARGE');
   return {data:unwrap(raw,result.headers.get('content-type')||'',id),
    sessionId:result.headers.get('mcp-session-id')||undefined};
  }
@@ -77,7 +90,7 @@ class McpReadOnlyTransport{
   const r=await this.rpc(token,'tools/list',{},session);
   const tools=r.data.tools;
   if(!Array.isArray(tools)||tools.length>250)
-   throw new Error('INVALID_MCP_TOOL_LIST');
+   throw new Error('MCP_INVALID_TOOL_LIST');
   return {names:tools.map(x=>(x as Record<string,unknown>)?.name),
     hasMore:!!r.data.nextCursor};
  }
