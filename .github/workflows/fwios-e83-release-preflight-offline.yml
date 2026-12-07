@@ -1,0 +1,26 @@
+name: FWIOS E8.3 read-only release preflight (offline)
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/release/**'
+      - 'research/technical_analysis_sidecar/runtime_candidate/**'
+      - '.github/workflows/fwios-e83-release-preflight-offline.yml'
+permissions:
+  contents: read
+jobs:
+  preflight-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Syntax check read-only gate
+        run: |
+          node --check research/technical_analysis_sidecar/release/preflight.mjs
+          node --check research/technical_analysis_sidecar/release/preflight_test.mjs
+      - name: Run 17 fail-closed release evidence tests, without credentials or network
+        run: node --test research/technical_analysis_sidecar/release/preflight_test.mjs
