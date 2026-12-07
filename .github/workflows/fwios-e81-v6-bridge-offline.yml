@@ -1,0 +1,25 @@
+name: FWIOS E8.1 Sidecar v6 bridge offline tests
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/context/**'
+      - '.github/workflows/fwios-e81-v6-bridge-offline.yml'
+permissions:
+  contents: read
+jobs:
+  v6-bridge-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check E8.1 pure research module
+        run: |
+          node --check research/technical_analysis_sidecar/context/v6_bridge.mjs
+          node --check research/technical_analysis_sidecar/context/v6_bridge_test.mjs
+      - name: Run 19 offline fail-closed E8.1 bridge tests
+        run: node --test research/technical_analysis_sidecar/context/v6_bridge_test.mjs
