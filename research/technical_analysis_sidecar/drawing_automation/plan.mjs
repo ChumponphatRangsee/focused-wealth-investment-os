@@ -23,7 +23,8 @@ const near=(a,b)=>Math.abs(a-b)<=1e-9*Math.max(1,Math.abs(a),Math.abs(b));
  */
 export function planConfirmedStructureDrawings(input){
  try{
-  const {preview,workspace,drawingList}=obj(input)?input:{};
+  const {preview,workspace,drawingList,nowMs}=obj(input)?input:{};
+  if(!Number.isSafeInteger(nowMs)||nowMs<0)return blocked('CANNOT_VERIFY_CURRENT_WALL_CLOCK');
   if(!obj(preview)||preview.version!=='fwios-e86-btc-structure-readonly-candidate-v1'||
    preview.mode!=='MANUAL_READ_ONLY_STRUCTURE_RESEARCH'||preview.status!=='PREVIEW_READY'||
    preview.source!=='V7_VERIFIED_SELECTED_BYBIT_SPOT_CLOSED_BARS'||
@@ -59,6 +60,8 @@ export function planConfirmedStructureDrawings(input){
       f.closed_bars<200||!t||t%meta.ms!==0||
       !Array.isArray(f.latest_confirmed_breaks)||f.latest_confirmed_breaks.length>5)
     return blocked('INVALID_OR_UNCLOSED_STRUCTURE_FRAME');
+   if(t>nowMs||nowMs-t>meta.ms+600000)
+    return blocked('STALE_OR_FUTURE_LAST_CLOSED_CANDLE');
    // Auto writer uses ONLY the latest closed candle; no historical backfill.
    const latest=f.latest_confirmed_breaks.filter(e=>millis(e?.confirmed_at)===t&&
      ['BOS','CHOCH'].includes(e?.type));
