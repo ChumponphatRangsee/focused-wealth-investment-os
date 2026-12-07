@@ -20,7 +20,7 @@ jobs:
           deno-version: v2.x
       - name: Strict type check actual pinned v6 copy, manual bridge and tests
         run: |
-          deno check research/technical_analysis_sidecar/runtime_candidate/sidecar_v6/sidecar.ts
+          deno check research/technical_analysis_sidecar/runtime_candidate/sidecar_v6/index.ts
           deno check research/technical_analysis_sidecar/runtime_candidate/sidecar_v6/manual_context_test.ts
       - name: Fully offline Deno request-handler synthetic tests; no network permission
         run: deno test --no-check research/technical_analysis_sidecar/runtime_candidate/sidecar_v6/manual_context_test.ts
