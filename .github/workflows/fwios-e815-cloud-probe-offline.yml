@@ -1,0 +1,26 @@
+name: FWIOS E8.15 Cloud Auth Probe (Offline Only)
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/cloud_auth_probe/**'
+      - '.github/workflows/fwios-e815-cloud-probe-offline.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'research/technical_analysis_sidecar/cloud_auth_probe/**'
+      - '.github/workflows/fwios-e815-cloud-probe-offline.yml'
+permissions:
+  contents: read
+jobs:
+  probe-no-network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pure probe syntax check
+        run: node --check research/technical_analysis_sidecar/cloud_auth_probe/probe.mjs
+      - name: Offline fake transport tests (no external API)
+        run: node --test research/technical_analysis_sidecar/cloud_auth_probe/probe_test.mjs
