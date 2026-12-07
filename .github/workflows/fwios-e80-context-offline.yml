@@ -1,0 +1,25 @@
+name: FWIOS E8.0 closed-candle context offline tests
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/context/**'
+      - '.github/workflows/fwios-e80-context-offline.yml'
+permissions:
+  contents: read
+jobs:
+  context-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check research-only source
+        run: |
+          node --check research/technical_analysis_sidecar/context/volume_atr_structure.mjs
+          node --check research/technical_analysis_sidecar/context/volume_atr_structure_test.mjs
+      - name: Run 19 offline volume ATR structure tests
+        run: node --test research/technical_analysis_sidecar/context/volume_atr_structure_test.mjs
