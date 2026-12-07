@@ -1,5 +1,17 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+
+## 2026-12-07 — FWIOS E8.5 Production Sidecar v7 deployed; LIVE SMOKE NOT VERIFIED
+
+- User explicitly authorized overwriting the existing `technical-analysis-sidecar-v1` Production function despite the risk of service downtime and later manual repair. PR #169 merged to GitHub `main` at `6df37b47d051138e9697bede7150376a71aa0af5` after head-pinned CI **5/5 PASS**, offline bundle tests **8/8 PASS**, handler tests **12/12 PASS**, strict Deno typecheck PASS. Post-merge CI **3/3 PASS**.
+- Actual Supabase Production deployment completed: project `ysjbmeukwbfnxnwqchuq`; existing Sidecar replaced **v6 → v7**, status `ACTIVE`, `verify_jwt=true`, new bundle SHA-256 `39f9269e947d95f2d4226b505b1d499182a05cbdd549b360b84e74a4e2122d6d`. Manual-only BTC ATR(14)/Volume branch is enabled in `index.ts` (`manualContextEnabled=true`) under the existing protected JWT + probe-token checks.
+- Post-deploy connector readback matched **9/9 surfaced source files** byte-for-byte to pinned GitHub `main`. The original v6 connector listing and new v7 listing **do not expose `openmarket_consistency.ts`**; new listing also omits type-only `v6_bridge.d.mts`. Hence complete 11-file deployed-source attestation remains **NOT VERIFIED**, although Supabase deployment succeeded and returned v7.
+- **No authorized live JWT + probe-token invocation available** from connected tools. Actual legacy endpoint or Manual Indicator functionality, Bybit/OKX results and output freshness are **NOT VERIFIED**. A read-only 24h function-log metadata query for this Sidecar returned no rows; absence of a log is not proof of runtime health. E8.4 authenticated smoke is prepared but **not executed**.
+- E8.3 preflight still returns `RELEASE_BLOCKED` as an honest **unmet evidence audit**, despite user's risk-accepted deploy. Do not rewrite the audit to PASS or confuse `ACTIVE` Edge metadata with `LIVE_READONLY_SMOKE_PASS`. No auto rollback/retry.
+- **Safety unchanged:** auto_trade=false; no chart drawings, broker orders, portfolio mutation, price-worker modifications, database/cron changes, or Capital Lineage Production activation. BOS/CHoCH remains unavailable. Backtest `SKIPPED_BY_USER`; OpenMarket Timeout/Operation ID Recovery `SKIPPED_BY_USER_NOT_VERIFIED`; Concurrency `SKIPPED_BY_USER_UNRESOLVED`.
+- Detailed deployment and readback evidence: `research/technical_analysis_sidecar/release/E8_5_PRODUCTION_DEPLOYMENT_READBACK.md`.
+
+
 ## 2026-11-30 — Phase 7 remaining integration CI verified and merged (#147), NOT ACTIVATED
 
 - PR #147 squash-merged to main at 255ea2c1ec2e6a8aad9702e0dda598fbf6b13f26 after all three head-specific PR CI workflows passed: Capital Lineage Shadow **148/148 offline synthetic tests**, SEC-first Research CI PASS, and Price-only Source Contract CI PASS.
