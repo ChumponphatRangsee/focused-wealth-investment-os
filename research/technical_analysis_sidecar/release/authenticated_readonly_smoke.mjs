@@ -11,6 +11,7 @@ const PROHIBITED = Object.freeze({
 });
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const finite=x=>typeof x==='number'&&Number.isFinite(x);
+const near=(a,b)=>finite(a)&&finite(b)&&Math.abs(a-b)<=1e-9*Math.max(1,Math.abs(a),Math.abs(b));
 const status=(ok,reason,details={})=>Object.freeze({
   version:LIVE_SMOKE_VERSION,status:ok?'LIVE_READONLY_SMOKE_PASS':'BLOCKED',
   reason:ok?null:reason, ...PROHIBITED, ...details,
@@ -69,10 +70,13 @@ function validManual(v,legacy){
    f.source_instrument===(legacy.provider==='bybit'?'BTCUSDT':'BTC-USDT')&&
    typeof f.last_close==='string'&&Number.isFinite(Date.parse(f.last_close))&&
    finite(f.last_price)&&f.last_price>0&&finite(f.atr14)&&f.atr14>=0&&
-   finite(f.atr_pct)&&f.atr_pct>=0&&
+   near(f.atr_pct,100*f.atr14/f.last_price)&&
    finite(f.latest_closed_volume)&&f.latest_closed_volume>=0&&
    finite(f.previous_20_closed_volume_mean)&&f.previous_20_closed_volume_mean>=0&&
-   (f.volume_ratio===null||finite(f.volume_ratio)&&f.volume_ratio>=0)&&
+   (f.previous_20_closed_volume_mean===0
+      ? f.volume_ratio===null&&f.volume_status==='ZERO_DENOMINATOR'
+      : near(f.volume_ratio,f.latest_closed_volume/f.previous_20_closed_volume_mean)&&
+        f.volume_status==='AVAILABLE')&&
    f.structure?.status==='UNAVAILABLE'&&f.structure?.bos===null&&
    f.structure?.choch===null&&f.structure?.confirmation===false);
 }
