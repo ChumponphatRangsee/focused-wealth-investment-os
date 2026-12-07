@@ -57,3 +57,12 @@ Never creates database tables/triggers/functions, never writes to holdings or pr
 - **Not executed:** an authenticated HTTP request from the Edge Function to OpenMarket. Secret values, Agent Token presence, and the actual enabling environment state are not readable through the available connector. The code defaults to disabled; do not claim that runtime env is certified OFF or that Cloud OAuth is already operational.
 - **Cloud auth state: CLOUD_AUTH_NOT_VERIFIED.** Provider-signed/authoritative scope confirmation and a controlled read-only Cloud MCP smoke must occur before moving any E8.13 drawing gate.
 
+
+## Failure triage — tools/list, reported from a real Cloud probe
+
+- A user-supplied read-only Probe result was `NOT_VERIFIED` / `CLOUD_MCP_TOOL_DISCOVERY_FAILED_NO_RETRY`. This proves no successful tool discovery/readback, **not** that the Token is wrong or that a chart write occurred.
+- The then-deployed v6 source caught every `listTools()` exception and erased the underlying reason. Available Supabase function logs show Edge invocations, but no outbound OpenMarket HTTP status or distinguishable transport error. Candidate causes include `tools/list` HTTP 401/403, 404/5xx, a timeout, JSON-RPC error, network failure, or full tool schema list exceeding the 160KB response cap. None has been independently verified.
+- This code-only candidate changes **ONLY diagnostics**, keeps the same fail-closed `NOT_VERIFIED` / `CLOUD_MCP_TOOL_DISCOVERY_FAILED_NO_RETRY`, and adds one `tool_discovery_error_class` from a fixed allowlist. Never return a raw provider error, URL, token, Authorization header, full tool listing or response body.
+- **No automatic retries**, no response-size threshold increase, no tool discovery bypass, no Chart Writer, no Cron. Offline mocked transport tests are not an authenticated Cloud proof.
+- **DO NOT deploy from this PR without separate Production change approval and live source review.** After rollout, one separately authorized operator-invoked read-only test may return a safe failure class; immediately turn `FWIOS_E815_PROBE_ENABLED=false` again. Never provide credentials in chat.
+- Until cause determined and official provider-scope audit performed, decision stays `CLOUD_AUTH_NOT_VERIFIED` and Full Loop Writer `BLOCKED`.
