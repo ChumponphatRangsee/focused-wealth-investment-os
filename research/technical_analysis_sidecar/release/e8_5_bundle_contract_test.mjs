@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 const dirname='e8_5_prod/';
 const R='research/technical_analysis_sidecar/';
-const read=async path=>readFile(new URL('../../'+path,import.meta.url),'utf8');
+const read=async path=>readFile(new URL('../../../'+path,import.meta.url),'utf8');
 const newFile=async name=>readFile(new URL('./'+dirname+name,import.meta.url),'utf8');
 const oldFile=async name=>read(R+'runtime_candidate/sidecar_v6/'+name);
 const gitBlob=s=>createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0'+s,'utf8').digest('hex');
