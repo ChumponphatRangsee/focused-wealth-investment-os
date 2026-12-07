@@ -1,0 +1,37 @@
+name: FWIOS E8.11 BOS-CHoCH Response Schema Hotfix (offline)
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/release/e8_11_schema_prod/**'
+      - '.github/workflows/fwios-e811-structure-response-schema-offline.yml'
+      - 'research/technical_analysis_sidecar/release/E8_11_RESPONSE_SCHEMA_RELEASE.md'
+permissions:
+  contents: read
+jobs:
+  e811-schema-hotfix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 'v2.9.8'
+      - name: Exact v8 source contract except one response shape
+        run: node --test research/technical_analysis_sidecar/release/e8_11_schema_prod/schema_source_contract_test.mjs
+      - name: Strict Deno typecheck
+        run: |
+          deno check research/technical_analysis_sidecar/release/e8_11_schema_prod/index.ts
+          deno check research/technical_analysis_sidecar/release/e8_11_schema_prod/schema_response_test.ts
+          deno check research/technical_analysis_sidecar/release/e8_11_schema_prod/manual_context_test.ts
+          deno check research/technical_analysis_sidecar/release/e8_11_schema_prod/structure_preview_test.ts
+      - name: Existing Legacy, ATR, Structure and new response fixtures
+        run: |
+          deno test --no-check research/technical_analysis_sidecar/release/e8_11_schema_prod/manual_context_test.ts
+          deno test --no-check research/technical_analysis_sidecar/release/e8_11_schema_prod/market_structure_test.mjs
+          deno test --no-check research/technical_analysis_sidecar/release/e8_11_schema_prod/structure_preview_test.ts
+          deno test --no-check research/technical_analysis_sidecar/release/e8_11_schema_prod/schema_response_test.ts
