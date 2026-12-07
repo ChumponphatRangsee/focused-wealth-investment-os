@@ -93,7 +93,7 @@ export async function handler(req:Request,secret:string|undefined,f:typeof fetch
    const manualClient=new Client(f,start+100000,now,delay,observer);
    const analysis=await analyzeAsset(manualClient,'BTC');
    const result=await summarizeValidatedSidecarV6({analysis,validatedInputs:observed});
-   return reply({mode:'MANUAL_READ_ONLY_CONTEXT_CANDIDATE',...SAFETY,...result},
+   return reply({...result,...SAFETY,mode:'MANUAL_READ_ONLY_CONTEXT_CANDIDATE'},
      result.status==='READY_FOR_MANUAL_READ_ONLY_REVIEW'?200:422);
   }catch{
    return reply({error:'MANUAL_CONTEXT_EXECUTION_FAILED',...SAFETY},500);
