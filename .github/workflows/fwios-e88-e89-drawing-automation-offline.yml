@@ -25,6 +25,8 @@ jobs:
           node --check research/technical_analysis_sidecar/drawing_automation/writer_test.mjs
           node --check research/technical_analysis_sidecar/drawing_automation/schedule_gate.mjs
           node --check research/technical_analysis_sidecar/drawing_automation/schedule_gate_test.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/full_loop.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/full_loop_test.mjs
       - name: Offline read-only and injected fake chart client tests (NO external calls)
         run: |
-          node --test research/technical_analysis_sidecar/drawing_automation/plan_test.mjs research/technical_analysis_sidecar/drawing_automation/writer_test.mjs research/technical_analysis_sidecar/drawing_automation/schedule_gate_test.mjs
+          node --test research/technical_analysis_sidecar/drawing_automation/plan_test.mjs research/technical_analysis_sidecar/drawing_automation/writer_test.mjs research/technical_analysis_sidecar/drawing_automation/schedule_gate_test.mjs research/technical_analysis_sidecar/drawing_automation/full_loop_test.mjs
