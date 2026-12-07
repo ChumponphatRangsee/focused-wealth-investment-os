@@ -1,6 +1,19 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
 
+## 2026-12-07 — FWIOS E8.6 BOS/CHoCH Code-only Integration MERGED; Production still v7
+
+- PR #171 squash-merged to GitHub `main` at `e48ecc124a7bab14d425ae3630701e57f1e47057`. **Code-only, not a Production Edge Function deployment or feature enablement.** Source and behavior are documented in `research/technical_analysis_sidecar/release/E8_6_BOS_CHOCH_READONLY_CANDIDATE.md`.
+- Imported exact pure BTC Bybit Spot BOS/CHoCH research engine and tests from **still-unmerged Draft PR #158** into a separate Sidecar candidate; built an in-memory adapter from original three selected validated v7 1W/1D/4H candles plus matching E8.1 fingerprint and `analysis_id`. Does not claim OpenMarket-native provider or external chart display parity.
+- New candidate-only `manual_context:"volume_atr_structure"` requires an **explicit final flag** `structurePreviewEnabled=true` after existing JWT+probe auth. Default `false` in handler and explicitly `false` in E8.6 candidate entrypoint. Without it, HTTP 503 before provider requests. Existing v7 legacy and `manual_context:"volume_atr"` behavior remains unchanged. Research structure currently only supports Bybit BTCUSDT Spot; OKX fallback returns BLOCKED for structure, never a fabricated signal.
+- Exact pinned v7 source compatibility check **5/5 PASS**, pure adapter validation **7/7 PASS**, original draft engine tests **19/19 PASS**, retained v7 handler tests **12/12 PASS**, new E8.6 handler tests **8/8 PASS**, strict Deno typecheck PASS: **51/51 offline tests total**. PR head CI **5/5 PASS**. This is NOT a live authenticated v8 test, not proof of predictive validity or a certified SMC/BOS/CHoCH signal. Backtest remains SKIPPED_BY_USER.
+- Production readback after merge still `technical-analysis-sidecar-v1` **v7 / ACTIVE / verify_jwt=true**, SHA-256 `39f9269e947d95f2d4226b505b1d499182a05cbdd549b360b84e74a4e2122d6d`, previous E8.5 Manual ATR/Volume code active; BOS/CHoCH preview **NOT DEPLOYED OR ACTIVATED**.
+- User supplied legacy and Manual ATR/Volume response bodies generated via the Supabase Dashboard on 2026-12-07 with matching BTC/Bybit analysis ID, 999 1D/4H closed bars and matching ATR results. This supports **response-body compatibility from user-provided evidence**; no independent Edge invoke or JWT/probe-token credential validation was performed by the connected tools, and no actual BOS/CHoCH live result was supplied.
+- **No automatic drawing**, chart state mutation, broker orders, portfolio/accounting or price workers, database/cron jobs, Capital Lineage Production activation or recovery auto-retry. `auto_trade=false`, `portfolio_mutation=false`, `chart_annotations_allowed=false`; Shadow Automation OFF. OpenMarket Timeout/Operation ID Recovery `SKIPPED_BY_USER_NOT_VERIFIED`; Concurrency `SKIPPED_BY_USER_UNRESOLVED`.
+
+
+
+
 ## 2026-12-07 — FWIOS E8.5 Production Sidecar v7 deployed; LIVE SMOKE NOT VERIFIED
 
 - User explicitly authorized overwriting the existing `technical-analysis-sidecar-v1` Production function despite the risk of service downtime and later manual repair. PR #169 merged to GitHub `main` at `6df37b47d051138e9697bede7150376a71aa0af5` after head-pinned CI **5/5 PASS**, offline bundle tests **8/8 PASS**, handler tests **12/12 PASS**, strict Deno typecheck PASS. Post-merge CI **3/3 PASS**.
