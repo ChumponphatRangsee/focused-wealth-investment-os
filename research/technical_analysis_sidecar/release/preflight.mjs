@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 // FWIOS E8.3 — PURE, FAIL-CLOSED, READ-ONLY release evidence assessment.
 // No network, environment access, filesystem, credentials, HTTP, chart or DB calls.
 // It does not perform deployment and can NEVER authorize an action by itself.
@@ -28,6 +29,7 @@ const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isString = x => typeof x === 'string';
 const isHex = (x,n) => isString(x) && new RegExp('^[0-9a-f]{'+n+'}$').test(x);
 const identicalKeys=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+const gitBlob=(s)=>isString(s)?createHash('sha1').update('blob '+Buffer.byteLength(s)+'\0'+s,'utf8').digest('hex'):null;
 const make=(blockers,checks,details={})=>Object.freeze({
   version: PREFLIGHT_VERSION,
   mode: 'READ_ONLY_EVIDENCE_CHECK',
@@ -77,7 +79,8 @@ export function assessReadOnlyRelease(evidence){
  mark('CANDIDATE_FILE_SET',
       isObj(candidate)&&EXPECTED_FILES.every(n=>isString(candidate[n]))&&isString(candidate[EXTRA_DEPENDENCY])&&
       isObj(candidateManifest?.fileBlobs)&&
-      EXPECTED_FILES.every(n=>isHex(candidateManifest.fileBlobs[n],40)));
+      EXPECTED_FILES.every(n=>isHex(candidateManifest.fileBlobs[n],40)&&
+        candidateManifest.fileBlobs[n]===gitBlob(candidate[n])));
  if(exactFileSet&&isObj(candidate)){
   const other=EXPECTED_FILES.filter(n=>n!=='sidecar.ts');
   mark('UNMODIFIED_PRODUCTION_FILES_MATCH',
@@ -102,13 +105,17 @@ export function assessReadOnlyRelease(evidence){
     'AUTH_BEFORE_MANUAL_BRANCH','LIVE_CANONICAL_DEPENDENCY'])reject(gate);
  }
  mark('PINNED_ORIGINAL_SIDECAR_BLOB',
-     candidateManifest?.fileBlobs?.original_sidecar===pin.original_sidecar_blob);
+     candidateManifest?.fileBlobs?.original_sidecar===pin.original_sidecar_blob &&
+     gitBlob(byName['sidecar.ts'])===pin.original_sidecar_blob);
  mark('PINNED_CANDIDATE_SIDECAR_BLOB',
-     candidateManifest?.fileBlobs?.['sidecar.ts']===pin.candidate_sidecar_blob);
+     candidateManifest?.fileBlobs?.['sidecar.ts']===pin.candidate_sidecar_blob &&
+     gitBlob(candidate?.['sidecar.ts'])===pin.candidate_sidecar_blob);
  mark('PINNED_ENTRY_BLOB',
-     candidateManifest?.fileBlobs?.['index.ts']===pin.candidate_entry_blob);
+     candidateManifest?.fileBlobs?.['index.ts']===pin.candidate_entry_blob &&
+     gitBlob(candidate?.['index.ts'])===pin.candidate_entry_blob);
  mark('DRAFT_DEPENDENCY_PROVENANCE_LABELED',
-     candidateManifest?.fileBlobs?.[EXTRA_DEPENDENCY]===pin.draft_only_dependency_blob);
+     candidateManifest?.fileBlobs?.[EXTRA_DEPENDENCY]===pin.draft_only_dependency_blob &&
+     gitBlob(candidate?.[EXTRA_DEPENDENCY])===pin.draft_only_dependency_blob);
  const required=[
   'FWIOS E8.2 manual read-only Sidecar v6 candidate tests',
   'FWIOS E8.1 Sidecar v6 bridge offline tests',
