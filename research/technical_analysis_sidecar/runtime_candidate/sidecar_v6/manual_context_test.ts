@@ -10,7 +10,7 @@ type Frame='1W'|'1D'|'4H';
 type Provider='bybit'|'okx';
 const step:Record<Frame,number>={'1W':604800000,'1D':86400000,'4H':14400000};
 const anchor:Record<Frame,number>={'1W':345600000,'1D':0,'4H':0};
-const truth=(b:unknown,message='assertion failed'):asserts b=>{if(!b)throw Error(message)};
+function truth(b:unknown,message='assertion failed'):asserts b{if(!b)throw Error(message)}
 function build(tf:Frame,p:Provider){
  const dur=step[tf],offset=anchor[tf],end=Math.floor((AT-offset)/dur)*dur+offset;
  const bars=Array.from({length:240},(_,i)=>{
