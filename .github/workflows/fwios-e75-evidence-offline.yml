@@ -1,0 +1,25 @@
+name: FWIOS E7.5 read-only evidence tests
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/recovery/**'
+      - '.github/workflows/fwios-e75-evidence-offline.yml'
+permissions:
+  contents: read
+jobs:
+  evidence-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: |
+          node --check research/technical_analysis_sidecar/recovery/live_evidence.mjs
+          node --check research/technical_analysis_sidecar/recovery/live_evidence_test.mjs
+      - name: Run offline read-only evidence tests
+        run: node --test research/technical_analysis_sidecar/recovery/live_evidence_test.mjs
