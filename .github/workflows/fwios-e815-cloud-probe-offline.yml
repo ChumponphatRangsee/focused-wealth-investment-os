@@ -20,6 +20,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge runtime TypeScript check (no function invocation)
+        run: deno check research/technical_analysis_sidecar/cloud_auth_probe/index.ts
       - name: Pure probe syntax check
         run: node --check research/technical_analysis_sidecar/cloud_auth_probe/probe.mjs
       - name: Offline fake transport tests (no external API)
