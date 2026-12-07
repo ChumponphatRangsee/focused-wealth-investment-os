@@ -48,3 +48,12 @@ To invoke after provisioning securely, send an HTTPS POST with a valid caller au
 Never creates database tables/triggers/functions, never writes to holdings or pricing, never changes existing Sidecar, chart, drawers, indicators, account/portfolio, trading or Supabase Cron. Deployment of **this isolated Edge Function**, if separately approved, is a deployment only: it does NOT prove external authentication and is inoperative until its manually provisioned enable flag and secrets are present.
 
 **Expected blocking status until configured: CLOUD_AUTH_NOT_VERIFIED.**
+
+## Production deployment readback — 2026-12-07
+
+- PR #181 merged at `da0c4a22e0ac575a44583a1d368c20e8dc67c89f`; CI 4/4 PASS, 16/16 offline tests PASS, Deno typecheck PASS.
+- Isolated function `fwios-e815-openmarket-auth-probe` v1 is ACTIVE with `verify_jwt=true` and SHA-256 `7109730fa252979e43aa3c20633ce755dced5ee427251100353542e37f2585fd`. Both `index.ts` and `probe.mjs` surfaced on deployment readback.
+- Existing Sidecar v9 remains ACTIVE. Workspace `Bff6ymmQ` version 40 / original 2 drawings unchanged. No chart Cron found by name filters.
+- **Not executed:** an authenticated HTTP request from the Edge Function to OpenMarket. Secret values, Agent Token presence, and the actual enabling environment state are not readable through the available connector. The code defaults to disabled; do not claim that runtime env is certified OFF or that Cloud OAuth is already operational.
+- **Cloud auth state: CLOUD_AUTH_NOT_VERIFIED.** Provider-signed/authoritative scope confirmation and a controlled read-only Cloud MCP smoke must occur before moving any E8.13 drawing gate.
+
