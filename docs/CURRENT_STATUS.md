@@ -1,6 +1,17 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
 
+## 2026-12-07 — E8.15 — Supabase Cloud OpenMarket READ-ONLY Probe DEPLOYED, Cloud OAuth NOT VERIFIED
+
+- User authorized advancing E8.15 **read-only Cloud Authentication Probe**; GitHub PR #181 merged at `da0c4a22e0ac575a44583a1d368c20e8dc67c89f`. CI **4/4 PASS**, E8.15 injected transport tests **16/16 PASS**, Deno Edge TypeScript check PASS. This is not end-to-end Cloud authentication evidence.
+- Production **isolated** Edge Function `fwios-e815-openmarket-auth-probe` **v1 ACTIVE**, `verify_jwt=true`, bundle SHA-256 `7109730fa252979e43aa3c20633ce755dced5ee427251100353542e37f2585fd`. Actual Supabase deployment metadata and both surfaced source files read back. Existing `technical-analysis-sidecar-v1` remains **v9 ACTIVE**, unchanged.
+- Function is **default OFF** until `FWIOS_E815_PROBE_ENABLED=true`, with additional operator auth plus a separately provisioned server-owned OpenMarket Agent Credential in Supabase Edge Secrets. Secret presence, provider scope, and a successful authenticated Cloud MCP invocation **were not verified**; Supabase secrets cannot be introspected via the connected tool. OpenMarket official remote Agent Token transport details could not be independently authenticated in this session. A deployed function is NOT an auth PASS.
+- Probe can only initialize, discover tools and read `chart_show`/`chart_drawing_list` at `Bff6ymmQ`; it has no call path to chart adds/updates, broker orders, SQL, Cron or portfolio mutation. Tool discovery cannot certify the absence of `mcp:trade`; authoritative provider token-scope review remains a hard gate.
+- Live OpenMarket `Bff6ymmQ` readback still version **40**, BTCUSDT BYBIT_SPOT 4H/1D, **two original HorizontalLines unchanged**. Read-only DB inspection found no matching chart/BOS/CHoCH Cron job. No new drawing created or ordered, and no scheduler activated.
+- **Release decision:** `CLOUD_AUTH_NOT_VERIFIED` and `BLOCKED_CLOUD_AUTH_AND_DURABLE_JOURNAL`. E8.14 Draft PR #180 remains code-only without production durable journal; no full-loop writer release, Live Canary or Cron. `auto_trade=false`, `portfolio_mutation=false`, Shadow Automation OFF and Capital Lineage Production BLOCKED.
+- Next required external action: provision distinct OpenMarket chart-only/no-trade Agent Token, strong operator secret, and enable flag through authenticated provider/Supabase UI without posting any credential to chat or GitHub; then perform a controlled JWT-protected read-only invoke and exact chart readback, plus vendor-scope confirmation. See `research/technical_analysis_sidecar/cloud_auth_probe/E8_15_READONLY_CLOUD_AUTH_RELEASE_GATES.md`.
+
+
 ## 2026-12-07 — FWIOS E8.13 source-to-chart Full Loop candidate, NOT Production-activated
 
 - User prioritizes a Production **BOS/CHoCH chart-drawing Full Loop** and explicitly pauses Adaptive Strategy, Paper Demo and any auto-trading. New `research/technical_analysis_sidecar/drawing_automation/full_loop.mjs` composes existing Sidecar v9 source-response contract → `analysis_id` and 1D/4H close consistency → OpenMarket workspace/drawing read → E8.8 Drawing Planner → strictly gated E8.9 Writer. No fetching, token provisioning or chart operations are implemented by the orchestrator itself; it uses injected adapters, not executable Server Cloud integration.
