@@ -207,3 +207,23 @@ ai_reasoning:
   chart_annotations_allowed: false
   production_activation: false
   auto_trade: false
+
+# Phase E1–E5 (2026-12-07): explicitly authorized isolated code-only preview.
+market_structure_preview:
+  version: btc-structure-preview-v1
+  status: OFFLINE_CANDIDATE_NOT_DEPLOYED
+  execution: manual_pure_read_only_preview
+  source: OpenMarket_points_BYBIT_SPOT_BTCUSDT
+  frames: [4H, 1D]
+  structure_minimum_bars: {4H: 25, 1D: 20}
+  existing_sidecar_indicator_minimum_unchanged: 200
+  pivot_strength: {default: 3, min: 2, max: 5}
+  break: closed_candle_only_prior_confirmed_alternating_swing
+  level_cap_per_pane: 4
+  drawing_ownership: explicit_registry_and_known_agent_attribution
+  mutation_adapter: NOT_IMPLEMENTED
+  raw_ohlcv_persistence: false
+  predictive_validity: NOT_BACKTESTED
+  chart_annotations_allowed: false
+  production_activation: false
+  auto_trade: false

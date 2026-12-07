@@ -4,6 +4,10 @@
 
 User-authorized separate manual read-only sidecar, not an expansion of the canonical price service. This folder is intentionally outside supabase/functions to preserve repository scope guards. No change to AGENTS.md, system contract, price workers, database, cron, accounting or capital lineage. No automatic deployment.
 
+## Market Structure Preview (2026-12-07)
+
+Separate pure BTC structure/drawing planner; see [MARKET_STRUCTURE.md](MARKET_STRUCTURE.md). No runtime, chart, schedule or deployment changes.
+
 ## AI Reasoning Layer (2026-12-05)
 
 Standalone manual v6 consumer; see [AI_REASONING.md](AI_REASONING.md). No changes to deployed entrypoint or indicator engine. Live multi-asset integrity validation explicitly skipped, not verified; automatic LLM execution not implemented. No merge/deploy authorized.
