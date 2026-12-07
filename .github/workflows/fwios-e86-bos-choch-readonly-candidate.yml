@@ -1,0 +1,37 @@
+name: FWIOS E8.6 BOS/CHoCH Read-only Candidate (offline)
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/release/e8_6_candidate/**'
+      - '.github/workflows/fwios-e86-bos-choch-readonly-candidate.yml'
+      - 'research/technical_analysis_sidecar/release/E8_6_BOS_CHOCH_READONLY_CANDIDATE.md'
+permissions:
+  contents: read
+jobs:
+  read-only-structure-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 'v2.9.8'
+      - name: Verify exact v7 source parity and closed-candle adapter
+        run: |
+          node --test research/technical_analysis_sidecar/release/e8_6_candidate/source_contract_test.mjs
+          node --test research/technical_analysis_sidecar/release/e8_6_candidate/structure_bridge_test.mjs
+      - name: Typecheck complete Sidecar candidate and tests (no real API calls)
+        run: |
+          deno check research/technical_analysis_sidecar/release/e8_6_candidate/index.ts
+          deno check research/technical_analysis_sidecar/release/e8_6_candidate/manual_context_test.ts
+          deno check research/technical_analysis_sidecar/release/e8_6_candidate/structure_preview_test.ts
+      - name: Run pinned structure engine BOS/CHoCH and v7/v8 read-only handler fixtures
+        run: |
+          deno test --no-check research/technical_analysis_sidecar/release/e8_6_candidate/market_structure_test.mjs
+          deno test --no-check research/technical_analysis_sidecar/release/e8_6_candidate/manual_context_test.ts
+          deno test --no-check research/technical_analysis_sidecar/release/e8_6_candidate/structure_preview_test.ts
