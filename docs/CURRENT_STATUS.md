@@ -1,6 +1,15 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
 
+## 2026-12-07 — E8.12 Paper Demo trading permission intent (design-only)
+
+- User authorized considering trading permission alongside future OpenMarket integration because they intend to open a **Paper Trading Demo** account. This is an architectural preference, **not** evidence that a demo account or Cloud OAuth trade credential exists, and does not authorize submitting any order.
+- Keep the BOS/CHoCH **Chart Writer** scoped to `mcp:read`/`mcp:chart` without `mcp:trade`; build any future trade-capable OAuth/client as a **separate, verified DEMO-ONLY agent**, preventing live-account routing/fallback even if the token scope is broader than the intended simulation.
+- Actual connected ChatGPT OpenMarket tools offer chart drawing but **no visible broker trade or Cloud OAuth grant operation**. No OAuth authorization, Supabase mutation, trading, demo account creation or Cron occurred. `auto_trade=false`, `portfolio_mutation=false`, Shadow Automation OFF, Capital Lineage Production BLOCKED remain unchanged. Details: `research/technical_analysis_sidecar/drawing_automation/E8_12_PAPER_DEMO_TRADING_SCOPE_DECISION.md`.
+
+
+
+
 ## 2026-12-07 — E8.11 v9 Manual Structure Schema Hotfix DEPLOYED; Cloud Drawing OAuth/Recovery BLOCKED
 
 - User authorized continuing from v8 authenticated Manual BOS/CHoCH `PREVIEW_READY` to Cloud OpenMarket Drawing Writer preparation, and correcting a misleading top-level response field. **Actual Supabase deploy completed**: `technical-analysis-sidecar-v1` v8→**v9 ACTIVE**, `verify_jwt=true`, SHA-256 `f0dd07f3fba30fa250f9e4a3075d2187f06f5aa8a22494bad4014b6e75a6195a`. PR #176 merged at `c078f5e51e0e470e827c6286586499829cdad35b` after CI **5/5 PASS** and offline v8 compatibility/response tests. Changed exactly one Manual Structure response branch; original runtime's JWT/probe checks and Legacy/ATR handlers remain unchanged.
