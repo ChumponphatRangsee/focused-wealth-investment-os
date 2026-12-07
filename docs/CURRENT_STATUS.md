@@ -1,6 +1,18 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
 
+## 2026-12-07 — E8.7 v8 Production Read-only BOS/CHoCH deployed; E8.8–E8.10 auto drawing BLOCKED
+
+- User approved progressing toward unattended BOS/CHoCH drawings on OpenMarket workspace `Bff6ymmQ`; **no permission** to trade or modify portfolios, price workers or existing human drawings.
+- **Actual Supabase E8.7 deploy completed:** `technical-analysis-sidecar-v1` v7→**v8 ACTIVE**, `verify_jwt=true`, SHA-256 `69e8748cfca5124c2fd4469c3a3613ae0b6634522d270e656157ed221de57632`. PR #173 merged to main `7e51ab84c5753938f542f27c4a3df05ce4a140f5` after 5/5 CI PASS. Exact E8.6 runtime sources retained; `index.ts` enabled previously-off Manual Structure Preview alongside existing ATR/Volume. Protected API `{"assets":["BTC"],"manual_context":"volume_atr_structure"}` supports original selected Bybit BTC Spot 1D/4H closed candle descriptive BOS/CHoCH, **NOT** a certified trade signal, with OKX structure fail closed.
+- Post-deploy `get_edge_function` reported expected v8/JWT/SHA and all **11 of 11 returned files matched** pinned GitHub source; three uploaded files (`openmarket_consistency.ts`, `v6_bridge.d.mts`, `structure_bridge.d.mts`) were omitted by connector readback and are NOT independently source-attested. Real v8 authenticated HTTP smoke not performed by connected tools; existing user-supplied v7 ATR/Legacy JSON is not BOS/CHoCH proof.
+- **E8.8/E8.9/E8.10 code-only** PR #174 merged to main `1810779f9885119cb5d13d21b17d55965416e767`, with 4/4 PR CI PASS and 50/50 offline Node test runs PASS (some imported fixtures repeated). Pure last-closed-event drawing planner, **default-OFF** dependency-injected Cloud writer with one-add-only durable fenced claim + unknown-outcome quarantine, and an **advisory-only** UTC 4H/1D scheduling gate. No actual Cloud Writer adapter, credential or Cron deployed.
+- Live OpenMarket named workspace `Bff6ymmQ` remained **version 40**, panes BTCUSDT BYBIT_SPOT 4h/1d and two earlier 4H FWIOS HorizontalLines **untouched**. ChatGPT OpenMarket connector access is not proof of an unattended Cloud OAuth `mcp:chart` (not `mcp:trade`) connection. `chart_drawing_add` has no version-CAS parameter; durable single-writer idempotency, concurrency and uncertain-outcome recovery remain mandatory and unverified. **Do not enable writer or schedule Cron without these runtime facts and explicit production release control.**
+- Detailed evidence: `research/technical_analysis_sidecar/release/E8_7_E8_10_DEPLOYMENT_AND_AUTOMATION_GATES.md`. `auto_trade=false`, `portfolio_mutation=false`, chart_annotations_allowed=false in read-only Sidecar, Shadow Automation OFF and Capital Lineage Production Activation BLOCKED. Backtest SKIPPED_BY_USER, OpenMarket Timeout/Operation ID Recovery SKIPPED_BY_USER_NOT_VERIFIED; Concurrency SKIPPED_BY_USER_UNRESOLVED for production mutations.
+
+
+
+
 ## 2026-12-07 — FWIOS E8.6 BOS/CHoCH Code-only Integration MERGED; Production still v7
 
 - PR #171 squash-merged to GitHub `main` at `e48ecc124a7bab14d425ae3630701e57f1e47057`. **Code-only, not a Production Edge Function deployment or feature enablement.** Source and behavior are documented in `research/technical_analysis_sidecar/release/E8_6_BOS_CHOCH_READONLY_CANDIDATE.md`.
