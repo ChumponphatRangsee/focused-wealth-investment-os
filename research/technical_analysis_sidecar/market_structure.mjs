@@ -66,7 +66,8 @@ export function analyzeStructure(raw,tf,asOf,strength=3){
  // Short-horizon structure minimum only; does NOT relax the sidecar's 200-bar indicator gate.
  if(!last||last.t!==boundary(asOf,step)-step||forming>1)return block('LATEST_CLOSED_MISSING');
  if(n<(tf==='4H'?25:20)||n<2*strength+1)return block('SHORT_STRUCTURE_HISTORY');
- /** @type {Pivot[]} */ const rawPivots=[], structural=[];
+ /** @type {Pivot[]} */ const rawPivots=[];
+ /** @type {Pivot[]} */ const structural=[];
  /** @type {Map<string,Level>} */ const levels=new Map();
  /** @type {Event[]} */ const events=[];
  /** @type {Set<string>} */ const consumed=new Set();
@@ -105,8 +106,8 @@ export function analyzeStructure(raw,tf,asOf,strength=3){
    // Only newly changed structural shape can re-establish directional bias.
    if(shape!==priorShape){bias=shape;priorShape=shape;}
  }
- const structuralLevels=structural.flatMap(p=>{const l=levels.get(p.id);return l?[l]:[];});
- const eligible=structuralLevels.filter(l=>['ACTIVE','ROLE_REVERSAL'].includes(l.state)&&((l.role==='SUPPORT'&&l.pivot.price<=last.c)||(l.role==='RESISTANCE'&&l.pivot.price>=last.c)));
+ // Structure uses alternating extremes; price-level selection also keeps confirmed secondary swings.
+ const eligible=[...levels.values()].filter(l=>['ACTIVE','ROLE_REVERSAL'].includes(l.state)&&((l.role==='SUPPORT'&&l.pivot.price<=last.c)||(l.role==='RESISTANCE'&&l.pivot.price>=last.c)));
  // Two nearest distinct levels per role, exact-price dedupe. No predictive score.
  /** @type {Level[]} */ const selected=[];
  for(const role of ['SUPPORT','RESISTANCE']){
@@ -115,7 +116,13 @@ export function analyzeStructure(raw,tf,asOf,strength=3){
      if(seen.has(l.pivot.price))continue;seen.add(l.pivot.price);selected.push(l);if(seen.size===2)break;
    }
  }
- return {...base,status:'PREVIEW_READY',reason:null,closed_bars:n,forming_excluded:forming,history_limited:true,history_clamp:raw.history_clamp??null,first_open:bars[0].t,last_close:last.t+step,last_price:last.c,snapshot_at:snap,raw_pivots:rawPivots,structural_pivots:structural,events,levels:[...levels.values()],selected,structure:bias,structural_shape:structure(structural),volume_ratio:volumeRatio(n-1),predictive_validity:'NOT_BACKTESTED',source_authenticity:'NOT_INDEPENDENTLY_VERIFIED',display_parity:'NOT_VERIFIED'};
+ /** @type {{kind:'H'|'L',t:number,price:number,right_closed:number,right_required:number}[]} */ const pending_pivots=[];
+ for(let j=Math.max(strength,n-strength);j<n;j++){
+   const p=bars[j],w=bars.slice(j-strength,n);
+   const isH=w.every((x,k)=>k===strength||p.h>x.h),isL=w.every((x,k)=>k===strength||p.l<x.l);
+   if(isH!==isL)pending_pivots.push({kind:isH?'H':'L',t:p.t,price:isH?p.h:p.l,right_closed:n-j-1,right_required:strength});
+ }
+ return {...base,status:'PREVIEW_READY',reason:null,pending_pivots,closed_bars:n,forming_excluded:forming,history_limited:true,history_clamp:raw.history_clamp??null,first_open:bars[0].t,last_close:last.t+step,last_price:last.c,snapshot_at:snap,raw_pivots:rawPivots,structural_pivots:structural,events,levels:[...levels.values()],selected,structure:bias,structural_shape:structure(structural),volume_ratio:volumeRatio(n-1),predictive_validity:'NOT_BACKTESTED',source_authenticity:'NOT_INDEPENDENTLY_VERIFIED',display_parity:'NOT_VERIFIED'};
 }
 /** @param {ReturnType<typeof analyzeStructure>[]} frames @param {any} workspace @param {any} drawingList @param {any[]} [registry] */
 export function planDrawings(frames,workspace,drawingList,registry=[]){
