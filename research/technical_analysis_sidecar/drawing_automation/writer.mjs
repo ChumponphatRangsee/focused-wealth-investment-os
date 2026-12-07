@@ -1,0 +1,118 @@
+// FWIOS E8.9 — guarded, dependency-injected single-operation writer PROTOTYPE.
+// No actual OpenMarket adapter, credentials, Supabase function, cron or writes.
+// Required port methods cannot be satisfied by a user-facing ChatGPT connection.
+// No implicit retry or rollback, no update/remove, no broker calls.
+import {planConfirmedStructureDrawings,WORKSPACE} from './plan.mjs';
+export const WRITER_VERSION='fwios-e89-guarded-openmarket-writer-candidate-v1';
+const result=(status,reason,extra={})=>Object.freeze({
+ version:WRITER_VERSION,status,reason,workspace_id:WORKSPACE,
+ automatic_retry:false,automatic_rollback:false,auto_trade:false,
+ portfolio_mutation:false,capital_lineage_production_activation:'BLOCKED',...extra
+});
+const fail=reason=>result('BLOCKED',reason);
+const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const reserveValid=x=>x?.acquired===true&&typeof x?.fenceToken==='string'&&
+ /^fence:[0-9a-zA-Z_-]{16,80}$/.test(x.fenceToken)&&Number.isSafeInteger(x.leaseUntilMs);
+const sameAction=(a,b)=>a?.kind==='ADD_ONLY'&&b?.kind==='ADD_ONLY'&&
+ a.idempotency_key===b.idempotency_key&&a.chartIndex===b.chartIndex&&
+ a.expected_workspace_version===b.expected_workspace_version&&
+ a.text===b.text&&a.anchors?.[0]?.price===b.anchors?.[0]?.price&&
+ a.anchors?.[0]?.time===b.anchors?.[0]?.time;
+async function quarantine(journal,key,fence,reason){
+ try{await journal.markUnknown({key,fenceToken:fence,reason});}catch{}
+ return result('UNKNOWN_OUTCOME_REVIEW_REQUIRED',reason,{idempotency_key:key});
+}
+/**
+ * PRODUCTION-UNRELEASED. When independently released, the caller must supply:
+ * - OpenMarket service-owned, approved OAuth MCP client with chart-only scopes;
+ * - atomic durable unique-key lease, fencing and UNKNOWN outcome journal;
+ * - explicit per-release authorization, and isolated cloud execution identity.
+ * This module itself does not request/hold/manage tokens.
+ */
+export async function executeBoundedOnce({preview,client,journal,release,clock=Date.now}={}){
+ if(typeof clock!=='function')return fail('NO_CLOCK');
+ if(release?.writer_enabled!==true)return fail('CLOUD_CHART_WRITER_DISABLED');
+ if(release?.user_chart_write_approval!==true||release?.release_gate_passed!==true||
+   release?.scope!=='FWIOS_BTC_BOS_CHOCH_ADD_ONLY'||
+   release?.workspace_id!==WORKSPACE||release?.concurrency_verified!==true||
+   release?.recovery_verified!==true)return fail('PRODUCTION_WRITE_AUTHORIZATION_INCOMPLETE');
+ if(client?.kind!=='APPROVED_SERVER_OPENMARKET_MCP_CHART'||
+   client?.authVerified!==true||client?.workspaceId!==WORKSPACE||
+   !Array.isArray(client?.scopes)||!client.scopes.includes('mcp:chart')||
+   client.scopes.includes('mcp:trade')||typeof client.agentId!=='string'||
+   client.agentId.length<8||!['show','list','add'].every(k=>typeof client[k]==='function'))
+   return fail('VERIFIED_CLOUD_CHART_OAUTH_NOT_AVAILABLE');
+ if(journal?.kind!=='PRODUCTION_ATOMIC_FENCED_DRAWING_JOURNAL'||
+    journal?.durable!==true||journal?.atomicUniqueClaim!==true||
+    journal?.fenceEnforcedByWriter===true!==true||
+    !['reserve','markUnknown','markCommitted','markAborted'].every(k=>typeof journal[k]==='function'))
+   return fail('DURABLE_ATOMIC_IDEMPOTENCY_OR_FENCING_NOT_AVAILABLE');
+ let w,m;
+ try{[w,m]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
+ catch{return fail('CANNOT_READ_LIVE_WORKSPACE_AND_DRAWING_MEMBERSHIP');}
+ const nowMs=clock();
+ const plan=planConfirmedStructureDrawings({preview,workspace:w,drawingList:m,nowMs});
+ if(plan.status==='BLOCKED'||plan.status==='REVIEW_REQUIRED')
+   return fail('PRE_WRITE_'+(plan.reason||'REVIEW_REQUIRED'));
+ if(plan.status==='NOOP')return result('NOOP','NO_NEW_ELIGIBLE_STRUCTURE_EVENT');
+ if(plan.status!=='PROPOSALS_READY'||plan.actions.length<1||plan.actions.length>2)
+   return fail('INVALID_PROPOSAL');
+ // Limit to exactly ONE append per invocation. The subsequent scheduled run
+ // can handle the remaining pane once it has independently reread new state.
+ const op=plan.actions[0];
+ let lease;
+ try{lease=await journal.reserve({key:op.idempotency_key,scope:WORKSPACE,
+    expectedWorkspaceVersion:w.version});}
+ catch{return fail('JOURNAL_CLAIM_UNAVAILABLE_NO_WRITE');}
+ if(lease?.acquired!==true){
+   if(lease?.status==='COMMITTED')return result('DUPLICATE_NOOP','ALREADY_COMMITTED',{
+     idempotency_key:op.idempotency_key});
+   return result('STOP_FOR_REVIEW','DURABLE_CLAIM_PENDING_UNKNOWN_OR_CONFLICT',{
+     idempotency_key:op.idempotency_key});
+ }
+ if(!reserveValid(lease)||lease.leaseUntilMs<=clock()+15000)
+  return quarantine(journal,op.idempotency_key,lease?.fenceToken,
+   'INVALID_OR_SHORT_ATOMIC_CLAIM_LEASE');
+ let latestW,latestM;
+ try{[latestW,latestM]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
+ catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'PRE_WRITE_RECHECK_UNAVAILABLE');}
+ const latestPlan=planConfirmedStructureDrawings({preview,workspace:latestW,drawingList:latestM,nowMs:clock()});
+ if(latestW.version!==w.version||latestPlan.status!=='PROPOSALS_READY'||
+    !latestPlan.actions.some(candidate=>sameAction(candidate,op))){
+  try{await journal.markAborted({key:op.idempotency_key,fenceToken:lease.fenceToken,
+    reason:'PRE_WRITE_STATE_CHANGED'});}
+  catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'JOURNAL_ABORT_UNCERTAIN');}
+  return result('STOP_FOR_REVIEW','PRE_WRITE_STATE_CHANGED_NO_MUTATION');
+ }
+ // No delete/update operation is possible in this interface.
+ let submit;
+ try{submit=await client.add({
+   workspaceId:WORKSPACE,chartIndex:op.chartIndex,tool:'HorizontalLine',
+   anchors:op.anchors,text:op.text,style:op.style,
+   narration:'FWIOS BTC closed-candle structure only; '+op.evidence.type+
+     '; '+op.idempotency_key
+ });}catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'OPENMARKET_ADD_RESULT_UNKNOWN_NO_RETRY');}
+ if(submit?.ok!==true||typeof submit.drawingId!=='string'||submit.drawingId.length<8)
+   return quarantine(journal,op.idempotency_key,lease.fenceToken,'OPENMARKET_ADD_NOT_CONFIRMED');
+ let confirmedW,confirmedM;
+ try{[confirmedW,confirmedM]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
+ catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'POST_WRITE_READBACK_UNAVAILABLE');}
+ const matches=confirmedM?.marks?.filter(d=>d.text===op.text)??[];
+ const d=matches.length===1?matches[0]:null;
+ if(confirmedW?.workspaceId!==WORKSPACE||
+   !Number.isSafeInteger(confirmedW.version)||confirmedW.version<=w.version||
+   d?.drawingId!==submit.drawingId||d.chartIndex!==op.chartIndex||
+   d.tool!=='HorizontalLine'||d.anchors?.length!==1||
+   d.anchors[0].time!==op.anchors[0].time||d.anchors[0].price!==op.anchors[0].price||
+   d.authorId!==client.agentId||!['self','peer'].includes(d.authorKind)||
+   !confirmedW.drawings?.some(x=>x.drawingId===submit.drawingId))
+   return quarantine(journal,op.idempotency_key,lease.fenceToken,'POST_WRITE_IDENTITY_OR_DRAWING_MISMATCH');
+ try{const committed=await journal.markCommitted({
+   key:op.idempotency_key,fenceToken:lease.fenceToken,drawingId:submit.drawingId,
+   workspaceVersion:confirmedW.version});
+   if(committed?.ok!==true)return quarantine(journal,op.idempotency_key,lease.fenceToken,'DURABLE_COMMIT_UNCONFIRMED');
+ }catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'DURABLE_COMMIT_UNKNOWN');}
+ return result('RECORDED_AND_VERIFIED',null,{idempotency_key:op.idempotency_key,
+   drawing_id:submit.drawingId,confirmed_workspace_version:confirmedW.version,
+   chart_annotations_allowed:true,scope:'ONE_VERIFIED_ADD_ONLY'});
+}

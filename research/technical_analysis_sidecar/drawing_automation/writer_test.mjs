@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {executeBoundedOnce,WRITER_VERSION} from './writer.mjs';
+import {fixtures,NOW} from './plan_test.mjs';
+const clock=()=>NOW;
+const release=()=>({writer_enabled:true,user_chart_write_approval:true,release_gate_passed:true,
+  scope:'FWIOS_BTC_BOS_CHOCH_ADD_ONLY',workspace_id:'Bff6ymmQ',
+  concurrency_verified:true,recovery_verified:true});
+function env(){
+ const x=fixtures();let calls={show:0,list:0,add:0,reserve:0,unknown:0,commit:0,aborted:0};
+ const agentId='agent:cloud-writer-test',claimed=new Set();
+ const client={kind:'APPROVED_SERVER_OPENMARKET_MCP_CHART',authVerified:true,
+  workspaceId:'Bff6ymmQ',scopes:['mcp:chart','mcp:read'],agentId,
+  async show(){calls.show++;return structuredClone(x.workspace);},
+  async list(){calls.list++;return structuredClone(x.drawingList);},
+  async add(a){calls.add++;
+   const drawingId='written_'+calls.add+'_secure';
+   x.workspace.version++;
+   x.workspace.drawings.push({drawingId,chartIndex:a.chartIndex,tool:a.tool});
+   x.drawingList.marks.push({drawingId,chartIndex:a.chartIndex,tool:a.tool,
+    text:a.text,anchors:a.anchors.map(z=>({time:z.time,price:z.price})),
+    authorKind:'self',authorId:agentId});
+   return {ok:true,drawingId,version:x.workspace.version};
+  }
+ };
+ const journal={kind:'PRODUCTION_ATOMIC_FENCED_DRAWING_JOURNAL',durable:true,
+  atomicUniqueClaim:true,fenceEnforcedByWriter:true,
+  async reserve({key}){calls.reserve++;if(claimed.has(key))return {acquired:false,status:'COMMITTED'};
+   claimed.add(key);return {acquired:true,fenceToken:'fence:abcdefghijklmnop',leaseUntilMs:NOW+120000};},
+  async markUnknown(){calls.unknown++;return {ok:true};},
+  async markCommitted(){calls.commit++;return {ok:true};},
+  async markAborted(){calls.aborted++;return {ok:true};}
+ };
+ return {x,calls,client,journal,release:release()};
+}
+test('writer fails closed by default; no client or ledger calls',async()=>{
+ const e=env(),r=await executeBoundedOnce({preview:e.x.preview,client:e.client,journal:e.journal,clock});
+ assert.equal(r.status,'BLOCKED');assert.equal(r.reason,'CLOUD_CHART_WRITER_DISABLED');
+ assert.equal(e.calls.show,0);assert.equal(e.calls.add,0);assert.equal(e.calls.reserve,0);
+});
+test('write release requires complete approval, no trading scope and verified cloud identity',async()=>{
+ for(const mutate of [e=>e.release.release_gate_passed=false,
+  e=>e.release.recovery_verified=false,e=>e.release.concurrency_verified=false,
+  e=>e.client.scopes.push('mcp:trade'),e=>e.client.authVerified=false,
+  e=>e.journal.durable=false,e=>e.journal.fenceEnforcedByWriter=false]){
+   const e=env();mutate(e);
+   const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+   assert.equal(r.status,'BLOCKED');assert.equal(e.calls.add,0);
+  }
+});
+test('explicitly released, good server identity and durable lease permit one ADD with readback',async()=>{
+ const e=env(),r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.version,WRITER_VERSION);assert.equal(r.status,'RECORDED_AND_VERIFIED',r.reason);
+ assert.equal(e.calls.add,1);assert.equal(e.calls.reserve,1);assert.equal(e.calls.commit,1);
+ assert.equal(e.calls.unknown,0);assert.equal(r.auto_trade,false);
+ assert.equal(r.scope,'ONE_VERIFIED_ADD_ONLY');assert.equal(r.chart_annotations_allowed,true);
+ assert.equal(e.x.workspace.drawings.length,3);
+});
+test('replayed committed identity returns DUPLICATE_NOOP without another write',async()=>{
+ const e=env(),orig=e.journal.reserve;
+ e.journal.reserve=async args=>{const v=await orig(args);return {...v,acquired:false,status:'COMMITTED'};};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'DUPLICATE_NOOP');assert.equal(e.calls.add,0);
+});
+test('unknown or pending duplicate claim blocks without retry',async()=>{
+ const e=env();e.journal.reserve=async()=>({acquired:false,status:'UNKNOWN'});
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(e.calls.add,0);
+});
+test('pre-add chart version change aborts claim and never writes',async()=>{
+ const e=env(),orig=e.client.show;
+ e.client.show=async()=>{const w=await orig();if(e.calls.show===2)w.version++;return w;};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(e.calls.add,0);assert.equal(e.calls.aborted,1);
+});
+test('OpenMarket add timeout is quarantined, no blind retry',async()=>{
+ const e=env();e.client.add=async()=>{e.calls.add++;throw Error('timeout UNKNOWN outcome');};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(e.calls.add,1);assert.equal(e.calls.unknown,1);
+});
+test('post-write author mismatch is quarantined, not incorrectly verified',async()=>{
+ const e=env(),prior=e.client.add;
+ e.client.add=async a=>{const ans=await prior(a);e.x.drawingList.marks.at(-1).authorId='human:other';return ans;};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');assert.equal(e.calls.commit,0);
+ assert.equal(e.calls.unknown,1);assert.equal(e.calls.add,1);
+});
+test('durable commit failure creates unknown state rather than success',async()=>{
+ const e=env();e.journal.markCommitted=async()=>{e.calls.commit++;throw Error('DB unavailable');};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');assert.equal(e.calls.add,1);
+ assert.equal(e.calls.unknown,1);
+});
+test('invalid/short atomic fencing lease prohibits drawing',async()=>{
+ const e=env();e.journal.reserve=async()=>({acquired:true,fenceToken:'bad',leaseUntilMs:NOW+1000});
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');assert.equal(e.calls.add,0);
+});
+test('stale source and wrong workspace identity block before lease',async()=>{
+ const e=env();e.x.preview.provider='okx';
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'BLOCKED');assert.equal(e.calls.reserve,0);
+});
