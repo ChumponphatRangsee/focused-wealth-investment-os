@@ -21,8 +21,8 @@ function bodies(provider='bybit'){
   request_authentication:'REQUIRES_EXISTING_V6_AUTH_BOUNDARY',
   structure_deployment:'BLOCKED_UNMERGED_ENGINE',
   frames:['1D','4H'].map(tf=>({tf,closed_bars:240,source_provider:provider,source_instrument:instrument,
-   last_close:'2026-12-07T04:00:00.000Z',last_price:47000,atr14:1200,atr_pct:2.55,
-   latest_closed_volume:100,previous_20_closed_volume_mean:80,volume_ratio:1.25,
+   last_close:'2026-12-07T04:00:00.000Z',last_price:47000,atr14:1200,atr_pct:1200/47000*100,
+   latest_closed_volume:100,previous_20_closed_volume_mean:80,volume_ratio:1.25,volume_status:'AVAILABLE',
    structure:{status:'UNAVAILABLE',bos:null,choch:null,confirmation:false}}))};
  return {legacy,manual};
 }
@@ -123,6 +123,9 @@ test('manual wrong venue or timeframe fails closed',async()=>{
 test('manual malicious numeric / raw structure data fails',async()=>{
  for(const m of [x=>x.frames[1].atr14=-1,
  x=>x.frames[0].volume_ratio=Infinity,
+ x=>x.frames[0].volume_ratio=1.3,
+ x=>x.frames[1].atr_pct=9.99,
+ x=>x.frames[0].volume_status='ZERO_DENOMINATOR',
  x=>x.frames[1].structure.confirmation=true,
  x=>x.frames[0].closed_bars=21]){
   const f=fake({manualMutation:m});assert.equal((await run(f)).status,'BLOCKED');
