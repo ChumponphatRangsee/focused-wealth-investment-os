@@ -1,6 +1,18 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
 
+## 2026-12-07 — FWIOS E8.13 source-to-chart Full Loop candidate, NOT Production-activated
+
+- User prioritizes a Production **BOS/CHoCH chart-drawing Full Loop** and explicitly pauses Adaptive Strategy, Paper Demo and any auto-trading. New `research/technical_analysis_sidecar/drawing_automation/full_loop.mjs` composes existing Sidecar v9 source-response contract → `analysis_id` and 1D/4H close consistency → OpenMarket workspace/drawing read → E8.8 Drawing Planner → strictly gated E8.9 Writer. No fetching, token provisioning or chart operations are implemented by the orchestrator itself; it uses injected adapters, not executable Server Cloud integration.
+- **Default OFF for chart mutation:** no source adapter/OAuth means `BLOCKED`; no new BOS/CHoCH means `NOOP`; otherwise `READY_BUT_WRITER_DISABLED` with sanitized proposals. A special explicitly injected test-only release shows one writer ADD/readback and timeout quarantine; this does not prove Production chart-writing access.
+- PR #179 integrated Node CI **75/75 successful test executions** in the pinned E8.8–E8.13 offline workflow (some imported fixture test cases executed more than once); PR CI **4/4 PASS** at E8.13 candidate head. Testing uses fake source, OAuth/chart and journal ports, never external provider order/chart calls. Actual v9 authenticated JWT+probe HTTP invocation from connected tools still unverified.
+- Supabase Production `technical-analysis-sidecar-v1` remains **v9 ACTIVE**, `verify_jwt=true`, SHA-256 `f0dd07f3fba30fa250f9e4a3075d2187f06f5aa8a22494bad4014b6e75a6195a`. OpenMarket `Bff6ymmQ` remains workspace version 40 with original 2 4H lines unchanged at last readback; metadata queries did not find chart journal/lease or chart/BOS/CHoCH Cron names.
+- **Production Full Loop still BLOCKED:** independent Supabase Cloud OpenMarket OAuth chart-only client (ChatGPT's own connector is not equivalent), durable atomic unique Drawing Journal with tested fencing/recovery, an eligible genuine new confirmed candle event and a controlled live canary/readback are not verified. The official OpenMarket Cloud MCP/OAuth Agent-token path must be confirmed and credentials configured through secure provider/secret UI before any release; no tokens should enter chat or GitHub. No new Supabase DB objects, functions, Cron or chart drawings were created. See `research/technical_analysis_sidecar/drawing_automation/E8_13_FULL_LOOP_PRODUCTION_RELEASE_GATES.md`.
+- Keep `auto_trade=false`, `portfolio_mutation=false`, Shadow Automation OFF and Capital Lineage Production Activation BLOCKED. Prior Recovery/Concurrency skips for READ-ONLY do not authorize unsupervised mutations.
+
+
+
+
 ## 2026-12-07 — E8.12 Paper Demo trading permission intent (design-only)
 
 - User authorized considering trading permission alongside future OpenMarket integration because they intend to open a **Paper Trading Demo** account. This is an architectural preference, **not** evidence that a demo account or Cloud OAuth trade credential exists, and does not authorize submitting any order.
