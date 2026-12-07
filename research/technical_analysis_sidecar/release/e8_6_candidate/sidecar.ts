@@ -1,4 +1,5 @@
 import {summarizeValidatedSidecarV6} from './v6_bridge.mjs';
+import {summarizeVerifiedStructure} from './structure_bridge.mjs';
 import {ASSETS,TF,TARGET,iso,fail,parseClock,parsePage,quality,indicatorsFromBars,INDICATOR_VERSION,instrument,validateInstrument,boundary,marketIdentity,datasetFingerprint,deterministicAnalysisId,DATASET_SERIALIZATION_VERSION,INDICATOR_CONFIG} from './engine.ts';
 import type {Asset,Provider,Tf,Bar} from './engine.ts';
 import {classifyContext,CONTEXT_SCHEMA} from './mtf_classifier.ts';
@@ -67,7 +68,7 @@ export async function analyzeAsset(client:Client,a:Asset){
    provider_provenance:ok?{market:'SPOT',host:HOST[selected.exchange],source:'PUBLIC_REST_CANDLES',same_exchange_across_timeframes:true,...marketSource(selected.exchange,a),selected_provider:selected.exchange,fallback_used:selected.exchange!=='bybit'}:null,
    selection_provenance:{selected_provider:ok?selected.exchange:null,fallback_attempted:attempts.length>1,fallback_used:ok&&selected.exchange==='okx'},warnings};
 }
-export async function handler(req:Request,secret:string|undefined,f:typeof fetch=fetch,now:()=>number=Date.now,delay:typeof sleep=sleep,diagnostic?:(f:typeof fetch,now:()=>number,delay:typeof sleep,asset:Asset)=>Promise<unknown>,manualContextEnabled:boolean=false){const start=now(),reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
+export async function handler(req:Request,secret:string|undefined,f:typeof fetch=fetch,now:()=>number=Date.now,delay:typeof sleep=sleep,diagnostic?:(f:typeof fetch,now:()=>number,delay:typeof sleep,asset:Asset)=>Promise<unknown>,manualContextEnabled:boolean=false,structurePreviewEnabled:boolean=false){const start=now(),reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
  if(req.method!=='POST')return reply({error:'METHOD_NOT_ALLOWED'},405);if(!secret||secret.length<32)return reply({error:'PROBE_AUTH_NOT_CONFIGURED'},503);const token=req.headers.get('x-fwios-probe-token')||'';if(token.length>4096)return reply({error:'UNAUTHORIZED'},401);
  const enc=new TextEncoder(),[a,b]=await Promise.all([crypto.subtle.digest('SHA-256',enc.encode(secret)),crypto.subtle.digest('SHA-256',enc.encode(token))]);let diff=0;const aa=new Uint8Array(a),bb=new Uint8Array(b);for(let i=0;i<aa.length;i++)diff|=aa[i]^bb[i];if(diff)return reply({error:'UNAUTHORIZED'},401);
  let body:any;try{const raw=await req.text();if(raw.length>4096)return reply({error:'PAYLOAD_TOO_LARGE'},413);body=raw.trim()?JSON.parse(raw):{assets:['BTC']}}catch{return reply({error:'BAD_JSON'},400)}
@@ -81,10 +82,12 @@ export async function handler(req:Request,secret:string|undefined,f:typeof fetch
  // constant-time probe-token check. Disabled by default, including index.ts.
  // Never accepts user-supplied bars or writes any chart/DB/portfolio state.
  if(body&&typeof body==='object'&&!Array.isArray(body)&&Object.hasOwn(body,'manual_context')){
-  if(Object.keys(body).length!==2||body.manual_context!=='volume_atr'||
+  if(Object.keys(body).length!==2||!['volume_atr','volume_atr_structure'].includes(body.manual_context)||
      !Array.isArray(body.assets)||body.assets.length!==1||body.assets[0]!=='BTC')
    return reply({error:'INVALID_MANUAL_CONTEXT_REQUEST',...SAFETY},400);
   if(manualContextEnabled!==true)return reply({error:'MANUAL_CONTEXT_NOT_RELEASED',...SAFETY},503);
+  if(body.manual_context==='volume_atr_structure'&&structurePreviewEnabled!==true)
+   return reply({error:'STRUCTURE_PREVIEW_NOT_RELEASED',...SAFETY},503);
   const observed:ValidatedInput[]=[];
   const observer:InputObserver=(input)=>{
    if(input.asset==='BTC'&&observed.length<7)observed.push(input);
@@ -93,6 +96,11 @@ export async function handler(req:Request,secret:string|undefined,f:typeof fetch
    const manualClient=new Client(f,start+100000,now,delay,observer);
    const analysis=await analyzeAsset(manualClient,'BTC');
    const result=await summarizeValidatedSidecarV6({analysis,validatedInputs:observed});
+   if(body.manual_context==='volume_atr_structure'){
+    const structure_preview=summarizeVerifiedStructure({analysis,validatedInputs:observed,validatedSummary:result});
+    return reply({...result,structure_preview,...SAFETY,mode:'MANUAL_READ_ONLY_STRUCTURE_CANDIDATE'},
+       result.status==='READY_FOR_MANUAL_READ_ONLY_REVIEW'&&structure_preview.status==='PREVIEW_READY'?200:422);
+   }
    return reply({...result,...SAFETY,mode:'MANUAL_READ_ONLY_CONTEXT_CANDIDATE'},
      result.status==='READY_FOR_MANUAL_READ_ONLY_REVIEW'?200:422);
   }catch{
