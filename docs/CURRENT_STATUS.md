@@ -1,6 +1,18 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
 
+## 2026-12-07 — E8.11 v9 Manual Structure Schema Hotfix DEPLOYED; Cloud Drawing OAuth/Recovery BLOCKED
+
+- User authorized continuing from v8 authenticated Manual BOS/CHoCH `PREVIEW_READY` to Cloud OpenMarket Drawing Writer preparation, and correcting a misleading top-level response field. **Actual Supabase deploy completed**: `technical-analysis-sidecar-v1` v8→**v9 ACTIVE**, `verify_jwt=true`, SHA-256 `f0dd07f3fba30fa250f9e4a3075d2187f06f5aa8a22494bad4014b6e75a6195a`. PR #176 merged at `c078f5e51e0e470e827c6286586499829cdad35b` after CI **5/5 PASS** and offline v8 compatibility/response tests. Changed exactly one Manual Structure response branch; original runtime's JWT/probe checks and Legacy/ATR handlers remain unchanged.
+- New `volume_atr_structure` response distinguishes `structure_deployment=MANUAL_READ_ONLY_PREVIEW_READY_V6_NATIVE_UNAVAILABLE` on validated preview (otherwise `...PREVIEW_BLOCKED_V6_NATIVE_UNAVAILABLE`) from `structure_native_engine_status=UNAVAILABLE_V6_NATIVE_ENGINE`. Original `frames[].structure.status=UNAVAILABLE` remains correct for the V6 native engine; the separate E8.6 research preview is usable when ready. **Real v9 authenticated HTTP smoke has not been performed** by connected tools.
+- Postdeploy connector readback v9/jwt/SHA matched; **all 11 surfaced source files matched** pinned GitHub upload. Three uploaded declarations/source files omitted by readback (`openmarket_consistency.ts`, `v6_bridge.d.mts`, `structure_bridge.d.mts`); complete 14-file runtime source attestation **NOT VERIFIED**.
+- Cloud OAuth remains **NOT VERIFIED**: ChatGPT's connected OpenMarket MCP session does not supply a server-owned OAuth `mcp:chart` capability for Supabase Cloud, nor has an official provider-supported unattended/refresh path been validated. No token value was requested or copied. Current named workspace `Bff6ymmQ` still has two original 4H FWIOS HorizontalLines, untouched.
+- Read-only Production catalog inspection for drawing/chart/lock/journal/lease named tables found none; `cron.job` query matching chart/drawing/BOS/CHoCH technical-analysis job names found none. Therefore **no verified production atomic Chart Writer journal/lock, lease fencing or uncertainty recovery**. E8.8–E8.10 remain code-only and disabled, no Chart Writer/Scheduler deployment, no Supabase DDL/cron and no OpenMarket chart edits.
+- Detailed handoff `research/technical_analysis_sidecar/release/E8_11_CLOUD_WRITER_AUTH_AND_PRODUCTION_READBACK.md`. **Safety unchanged**: `auto_trade=false`, `portfolio_mutation=false`, `chart_annotations_allowed=false` in read-only Sidecar; Shadow Automation OFF, Capital Lineage Production Activation BLOCKED. Backtest SKIPPED_BY_USER; Concurrency and Recovery mandatory before an unattended real drawing writer.
+
+
+
+
 ## 2026-12-07 — E8.7 v8 Production Read-only BOS/CHoCH deployed; E8.8–E8.10 auto drawing BLOCKED
 
 - User approved progressing toward unattended BOS/CHoCH drawings on OpenMarket workspace `Bff6ymmQ`; **no permission** to trade or modify portfolios, price workers or existing human drawings.
