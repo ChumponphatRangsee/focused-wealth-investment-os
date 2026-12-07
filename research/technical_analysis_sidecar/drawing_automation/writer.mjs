@@ -29,7 +29,8 @@ async function quarantine(journal,key,fence,reason){
  * - explicit per-release authorization, and isolated cloud execution identity.
  * This module itself does not request/hold/manage tokens.
  */
-export async function executeBoundedOnce({preview,client,journal,release}={}){
+export async function executeBoundedOnce({preview,client,journal,release,clock=Date.now}={}){
+ if(typeof clock!=='function')return fail('NO_CLOCK');
  if(release?.writer_enabled!==true)return fail('CLOUD_CHART_WRITER_DISABLED');
  if(release?.user_chart_write_approval!==true||release?.release_gate_passed!==true||
    release?.scope!=='FWIOS_BTC_BOS_CHOCH_ADD_ONLY'||
@@ -49,7 +50,8 @@ export async function executeBoundedOnce({preview,client,journal,release}={}){
  let w,m;
  try{[w,m]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
  catch{return fail('CANNOT_READ_LIVE_WORKSPACE_AND_DRAWING_MEMBERSHIP');}
- const plan=planConfirmedStructureDrawings({preview,workspace:w,drawingList:m});
+ const nowMs=clock();
+ const plan=planConfirmedStructureDrawings({preview,workspace:w,drawingList:m,nowMs});
  if(plan.status==='BLOCKED'||plan.status==='REVIEW_REQUIRED')
    return fail('PRE_WRITE_'+(plan.reason||'REVIEW_REQUIRED'));
  if(plan.status==='NOOP')return result('NOOP','NO_NEW_ELIGIBLE_STRUCTURE_EVENT');
@@ -62,14 +64,19 @@ export async function executeBoundedOnce({preview,client,journal,release}={}){
  try{lease=await journal.reserve({key:op.idempotency_key,scope:WORKSPACE,
     expectedWorkspaceVersion:w.version});}
  catch{return fail('JOURNAL_CLAIM_UNAVAILABLE_NO_WRITE');}
- if(lease?.acquired!==true)return result('DUPLICATE_NOOP','CLAIM_ALREADY_HELD_OR_COMMITTED',{
-   idempotency_key:op.idempotency_key});
- if(!reserveValid(lease))return quarantine(journal,op.idempotency_key,lease?.fenceToken,
-   'INVALID_ATOMIC_CLAIM_RECEIPT');
+ if(lease?.acquired!==true){
+   if(lease?.status==='COMMITTED')return result('DUPLICATE_NOOP','ALREADY_COMMITTED',{
+     idempotency_key:op.idempotency_key});
+   return result('STOP_FOR_REVIEW','DURABLE_CLAIM_PENDING_UNKNOWN_OR_CONFLICT',{
+     idempotency_key:op.idempotency_key});
+ }
+ if(!reserveValid(lease)||lease.leaseUntilMs<=clock()+15000)
+  return quarantine(journal,op.idempotency_key,lease?.fenceToken,
+   'INVALID_OR_SHORT_ATOMIC_CLAIM_LEASE');
  let latestW,latestM;
  try{[latestW,latestM]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
  catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'PRE_WRITE_RECHECK_UNAVAILABLE');}
- const latestPlan=planConfirmedStructureDrawings({preview,workspace:latestW,drawingList:latestM});
+ const latestPlan=planConfirmedStructureDrawings({preview,workspace:latestW,drawingList:latestM,nowMs:clock()});
  if(latestW.version!==w.version||latestPlan.status!=='PROPOSALS_READY'||
     !latestPlan.actions.some(candidate=>sameAction(candidate,op))){
   try{await journal.markAborted({key:op.idempotency_key,fenceToken:lease.fenceToken,
