@@ -17,7 +17,7 @@ providers: [bybit, okx]
 provider_policy: full_asset_fallback_no_mixing
 minimum_closed_bars: 200
 target_closed_bars: 600
-warmup_below_target: indicators_only_no_provisional_classification
+warmup_below_target: descriptive_context_with_ema200_excluded_from_trend_and_confirmation
 maximum_pages_per_timeframe: 4
 page_limits: {bybit: 1000, okx: 300}
 maximum_concurrent_assets: 2
@@ -45,8 +45,9 @@ atr:
   changes_close_only_indicators: false
 phase_5_7_3_data_failure_simulation: SKIPPED_BY_USER_NOT_VERIFIED
 original_mtf_v02: NOT_RECOVERED
-canonical_market_state: DATA_INCOMPLETE
-provisional_classifier: descriptive-mtf-draft-0.1
+schema_version: ta-context-v2
+legacy_frameworks: retired_from_active_response_git_history_only
+external_consumer_compatibility: NOT_VERIFIED
 production_activation: false
 auto_trade: false
 portfolio_mutation: false
@@ -101,7 +102,7 @@ openmarket_consistency:
   exact_required: [workspace_id, workspace_version, pane, spot_venue, instrument, timeframe, utc_boundary, complete_input_window, base_volume_unit, normalized_dataset_fingerprint]
   rejects: [replay, transformations, invalid_candles, changed_workspace, different_venue, ambiguous_or_missing_timeframe]
   incomplete_evidence: NOT_VERIFIED
-  chart_annotations_allowed: parity_gate_only_not_write_authorization
+  chart_annotations_allowed: false
   points_api_is_live_chart_evidence: false
   indicator_display_parity: NOT_VERIFIED
   runtime_adapter_deployed: false
@@ -158,38 +159,71 @@ live_integrity_diagnostic:
 # Phase 5.7.9 separately authorized 2026-12-04: code-only candidate, not original v0.2.
 phase_5_7_8_a_window_fingerprint_verification: SKIPPED_BY_USER_NOT_VERIFIED
 phase_5_7_8_b_security_hardening: SKIPPED_BY_USER_NOT_VERIFIED
-mtf_classification_v03:
-  framework_version: mtf-confirmation-v0.3
+market_context:
+  framework_version: mtf-context-v1
   status: OFFLINE_RESEARCH_CANDIDATE_NOT_DEPLOYED
-  response_field: mtf_classification
-  original_v02: NOT_RECOVERED
-  input: internally_selected_validated_same_exchange_spot_1W_1D_4H
-  input_analysis_id: existing_indicator_analysis_id_not_independent_authenticity_proof
-  canonical_market_state: DATA_INCOMPLETE
-  legacy_provisional_field: retained_descriptive_v01_compatibility_only
-  require_all_timeframes: true
-  require_minimum_closed_bars: 200
-  require_target_closed_bars: 600
-  limited_history: indicators_only_no_v03_classification
-  maximum_input_metadata_bars: 4000
-  gates: [selected_provider_pass, unique_three_timeframes, matching_instrument_asset_spot_quote, current_closed_window, common_exchange_snapshot, valid_fingerprint_metadata, finite_indicators, valid_indicator_ranges, consistent_macd_histogram]
-  bullish_trend: close_gt_ema20_gt_ema50_gt_ema200
-  bearish_trend: close_lt_ema20_lt_ema50_lt_ema200
-  bullish_momentum: {rsi14_min_inclusive: 55, macd: strictly_positive, histogram: strictly_positive}
-  bearish_momentum: {rsi14_max_inclusive: 45, macd: strictly_negative, histogram: strictly_negative}
-  frame_confirmation: trend_and_momentum_agree_and_atr_positive
-  confirmed_bull_bear: all_three_timeframes_confirm_same_direction
-  recovery: weekly_bearish_trend_and_daily_4h_bullish_confirmed
-  pullback: weekly_bullish_trend_and_daily_4h_bearish_confirmed
-  mixed_neutral: otherwise
-  market_states: [BULLISH_CONFIRMED, BEARISH_CONFIRMED, RECOVERY_UNCONFIRMED, PULLBACK_UNCONFIRMED, MIXED_OR_NEUTRAL]
-  confirmation_labels: [BULLISH_CONFIRMATION, BEARISH_CONFIRMATION, NO_CONFIRMED_SETUP]
-  invalid_input: {status: DATA_INCOMPLETE, market_state: null, confirmation: null, frames: []}
-  volatility_context: {ema_spread_atr: abs_ema20_minus_ema200_divided_by_atr14_null_if_zero, atr_pct: atr14_divided_by_close_times_100}
-  zero_atr: valid_no_directional_confirmation
+  based_on: adaptive_v04
+  response_field: market_context
+  per_frame_context_field: frames[].context
+  data_quality_separate_from_history: true
+  minimum_closed_bars: 200
+  target_closed_bars: 600
+  target_is_history_quality_metadata: true
+  limited_history: EMA20_EMA50_trend_and_momentum_available_no_EMA200_trend_or_frame_confirmation
+  exhausted_or_page_cap: warning
+  trend: strict_close_EMA20_EMA50_order_include_EMA200_if_target_met
+  momentum: {rsi_bull_min: 55, rsi_bear_max: 45, macd_and_histogram_same_direction: true}
+  weekly: strategic_regime
+  daily: tactical_setup_vs_weekly
+  four_hour: timing_not_veto
+  confirmation: all_three_target_met_frames_trend_momentum_align_and_positive_ATR
+  volatility: ATR_percent_and_optional_EMA_spread_ATR
+  confidence_or_probability: not_produced
   predictive_validity: NOT_BACKTESTED
-  threshold_origin: new_design_not_recovered_or_empirically_calibrated
+  indicator_math_and_analysis_id_v1: unchanged
+  provider_attempts: compact_status_and_reasons_no_selected_frames
+  external_consumer_compatibility: NOT_VERIFIED
+  live_candidate_validation: NOT_VERIFIED
+  chart_annotations_allowed: false
+  production_activation: false
+
+# User-authorized 2026-12-05: separate code-only manual consumer of deployed v6.
+ai_reasoning:
+  version: ta-reasoning-evidence-v1
+  status: OFFLINE_CANDIDATE_NOT_DEPLOYED
+  live_base: {version: 6, schema: ta-context-v2, commit: d9d650de3dddea43653683a1cdf2717a20a0f921}
+  source: manual_standard_authenticated_sidecar_response
+  consumer: standalone_stdin_cli
+  model_execution: MANUAL_HANDOFF_ONLY
+  automatic_llm_orchestration: NOT_IMPLEMENTED
+  source_authenticity: NOT_INDEPENDENTLY_VERIFIED
+  live_multi_asset_validation: SKIPPED_BY_USER_NOT_VERIFIED
+  reasoning: evidence_linked_weekly_daily_four_hour_and_conditional_scenarios
+  scenario_anchor: fixed_daily_EMA20_EMA50_not_support_resistance_targets_or_orders
+  probability_or_confidence: not_produced
+  predictive_validity: NOT_BACKTESTED
+  raw_ohlcv_persistence: false
+  writes_or_network: false
   chart_annotations_allowed: false
   production_activation: false
   auto_trade: false
-  portfolio_mutation: false
+
+# Phase E1–E5 (2026-12-07): explicitly authorized isolated code-only preview.
+market_structure_preview:
+  version: btc-structure-preview-v1
+  status: OFFLINE_CANDIDATE_NOT_DEPLOYED
+  execution: manual_pure_read_only_preview
+  source: OpenMarket_points_BYBIT_SPOT_BTCUSDT
+  frames: [4H, 1D]
+  structure_minimum_bars: {4H: 25, 1D: 20}
+  existing_sidecar_indicator_minimum_unchanged: 200
+  pivot_strength: {default: 3, min: 2, max: 5}
+  break: closed_candle_only_prior_confirmed_alternating_swing
+  level_cap_per_pane: 4
+  drawing_ownership: explicit_registry_and_known_agent_attribution
+  mutation_adapter: NOT_IMPLEMENTED
+  raw_ohlcv_persistence: false
+  predictive_validity: NOT_BACKTESTED
+  chart_annotations_allowed: false
+  production_activation: false
+  auto_trade: false

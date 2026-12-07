@@ -1,12 +1,12 @@
-import {ASSETS,TF,TARGET,iso,fail,parseClock,parsePage,quality,indicatorsFromBars,INDICATOR_VERSION,instrument,validateInstrument,provisional,boundary,marketIdentity,datasetFingerprint,deterministicAnalysisId,DATASET_SERIALIZATION_VERSION,INDICATOR_CONFIG,PROVISIONAL_VERSION} from './engine.ts';
+import {ASSETS,TF,TARGET,iso,fail,parseClock,parsePage,quality,indicatorsFromBars,INDICATOR_VERSION,instrument,validateInstrument,boundary,marketIdentity,datasetFingerprint,deterministicAnalysisId,DATASET_SERIALIZATION_VERSION,INDICATOR_CONFIG} from './engine.ts';
 import type {Asset,Provider,Tf,Bar} from './engine.ts';
-import {classifyMtf} from './mtf_classifier.ts';
+import {classifyContext,CONTEXT_SCHEMA} from './mtf_classifier.ts';
 const HOST={bybit:'https://api.bybit.com',okx:'https://www.okx.com'};
 const CANDLE_PATH={bybit:'/v5/market/kline',okx:'/api/v5/market/history-candles'};
 const marketSource=(p:Provider,a:Asset)=>({...marketIdentity(p,a),provider_hostname:new URL(HOST[p]).hostname,source_api_endpoint:HOST[p]+CANDLE_PATH[p]});
 const sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const error=(e:unknown)=>e instanceof Error?e.message:'UNKNOWN_ERROR';
-const SAFETY={auto_trade:false,portfolio_mutation:false,database_mutation:false,cron_mutation:false,production_activation:false};
+const SAFETY={auto_trade:false,portfolio_mutation:false,database_mutation:false,cron_mutation:false,production_activation:false,chart_annotations_allowed:false,shadow_automation:'OFF',capital_lineage_production_activation:'BLOCKED'};
 const tfs=Object.keys(TF) as Tf[];
 // Optional manual-only in-memory capture; never passed by the HTTP handler.
 export type ValidatedInput={provider:Provider;asset:Asset;tf:Tf;snapshotAt:string;bars:readonly Readonly<Bar>[]};
@@ -46,9 +46,26 @@ export class Client{
   indicator_config_version:output?INDICATOR_CONFIG.version:null}};}
 }
 async function analyzeProvider(client:Client,p:Provider,a:Asset){try{const clock=await client.clock(p);await client.identity(p,a);const frames=[];for(const tf of tfs){try{frames.push(await client.collect(p,a,tf,clock))}catch(e){frames.push({tf,status:'DATA_INCOMPLETE',reasons:[error(e)],indicators:null,provenance:null})}}const changed=tfs.some(tf=>boundary(tf,clock)!==boundary(tf,client.currentTime()));return {exchange:p,instrument:instrument(p,a),exchange_asof:iso(clock),status:!changed&&frames.every(x=>x.status==='PASS')?'PASS':'DATA_INCOMPLETE',...(changed?{error:'SNAPSHOT_BOUNDARY_CHANGED'}:{}),frames};}catch(e){return {exchange:p,instrument:instrument(p,a),status:'DATA_INCOMPLETE',error:error(e),frames:[]}}}
-export async function analyzeAsset(client:Client,a:Asset){const attempts=[];let selected=await analyzeProvider(client,'bybit',a);attempts.push(selected);if(selected.status!=='PASS'){selected=await analyzeProvider(client,'okx',a);attempts.push(selected)}const ok=selected.status==='PASS',warnings=['ORIGINAL_MTF_V02_NOT_RECOVERED'];let candidate:string|null=null;if(ok){if(selected.frames.some(x=>!('warmup_status'in x)||x.warmup_status!=='TARGET_MET'))warnings.push('LIMITED_HISTORY_EMA_NOT_FULLY_CONVERGED');else {const frames=new Map(selected.frames.map(x=>[x.tf,x.indicators] as const));const weekly=frames.get('1W'),daily=frames.get('1D'),fourHour=frames.get('4H');if(weekly&&daily&&fourHour)candidate=provisional({'1W':weekly,'1D':daily,'4H':fourHour});else warnings.push('MISSING_PROVISIONAL_INDICATOR_INPUT');}}const fingerprints=selected.frames.flatMap(f=>f.provenance?.dataset_fingerprint?[{tf:f.tf,dataset_fingerprint:f.provenance.dataset_fingerprint}]:[]);
- const analysisId=ok?await deterministicAnalysisId(selected.exchange,a,fingerprints):null;
- return {asset:a,analysis_id:analysisId,mtf_classification:classifyMtf(a,selected,analysisId),quote_currency:'USDT',exchange:ok?selected.exchange:null,instrument:ok?selected.instrument:null,quality_status:ok?'PASS':'DATA_INCOMPLETE',frames:ok?selected.frames:[],provider_attempts:attempts,framework_version:'ORIGINAL_MTF_V02_UNAVAILABLE',market_state:'DATA_INCOMPLETE',state_reason:ok?'ORIGINAL_MTF_NOT_RECOVERED':'MANDATORY_DATA_GATE_FAILED',provisional_framework_version:PROVISIONAL_VERSION,provisional_market_state:candidate,provisional_state_reason:candidate===null?null:({BULLISH:'ALL_TF_BULLISH_ALIGNMENT',BEARISH:'ALL_TF_BEARISH_ALIGNMENT',RECOVERY:'WEEKLY_BELOW_EMA200_SHORTER_TF_IMPROVING',NEUTRAL:'NO_FULL_ALIGNMENT'} as Record<string,string>)[candidate],provider_provenance:ok?{market:'SPOT',host:HOST[selected.exchange],source:'PUBLIC_REST_CANDLES',same_exchange_across_timeframes:true,...marketSource(selected.exchange,a),selected_provider:selected.exchange,fallback_used:selected.exchange!=='bybit'}:null,selection_provenance:{selected_provider:ok?selected.exchange:null,fallback_attempted:attempts.length>1,fallback_used:ok&&selected.exchange==='okx'},warnings};}
+export async function analyzeAsset(client:Client,a:Asset){
+ const attempts=[];let selected=await analyzeProvider(client,'bybit',a);attempts.push(selected);
+ if(selected.status!=='PASS'){selected=await analyzeProvider(client,'okx',a);attempts.push(selected)}
+ const collected=selected.status==='PASS';
+ const fingerprints=selected.frames.flatMap(f=>f.provenance?.dataset_fingerprint?[{tf:f.tf,dataset_fingerprint:f.provenance.dataset_fingerprint}]:[]);
+ const candidateId=collected?await deterministicAnalysisId(selected.exchange,a,fingerprints):null;
+ const {frames:contexts,warnings,...market_context}=classifyContext(a,selected,candidateId);
+ const ok=collected&&market_context.status==='CLASSIFIED';
+ // Preserve selected numerical frames for diagnostics, never duplicate them in attempts.
+ const frames=ok?selected.frames.map(f=>({...f,context:contexts.find(c=>c.tf===f.tf)!})):[];
+ const provider_attempts=attempts.map(x=>({exchange:x.exchange,instrument:x.instrument,status:x.status,
+   error:'error'in x?x.error:null,exchange_asof:'exchange_asof'in x?x.exchange_asof:null,
+   frame_status:x.frames.map(f=>({tf:f.tf,status:f.status,reasons:f.reasons}))}));
+ return {schema_version:CONTEXT_SCHEMA,asset:a,analysis_id:ok?candidateId:null,quote_currency:'USDT',
+   exchange:ok?selected.exchange:null,instrument:ok?selected.instrument:null,quality_status:ok?'PASS':'DATA_INCOMPLETE',
+   history_quality:ok?(frames.some(f=>f.context.ema200_quality==='LIMITED')?'LIMITED':'TARGET_MET'):null,
+   market_context,frames,provider_attempts,
+   provider_provenance:ok?{market:'SPOT',host:HOST[selected.exchange],source:'PUBLIC_REST_CANDLES',same_exchange_across_timeframes:true,...marketSource(selected.exchange,a),selected_provider:selected.exchange,fallback_used:selected.exchange!=='bybit'}:null,
+   selection_provenance:{selected_provider:ok?selected.exchange:null,fallback_attempted:attempts.length>1,fallback_used:ok&&selected.exchange==='okx'},warnings};
+}
 export async function handler(req:Request,secret:string|undefined,f:typeof fetch=fetch,now:()=>number=Date.now,delay:typeof sleep=sleep,diagnostic?:(f:typeof fetch,now:()=>number,delay:typeof sleep,asset:Asset)=>Promise<unknown>){const start=now(),reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
  if(req.method!=='POST')return reply({error:'METHOD_NOT_ALLOWED'},405);if(!secret||secret.length<32)return reply({error:'PROBE_AUTH_NOT_CONFIGURED'},503);const token=req.headers.get('x-fwios-probe-token')||'';if(token.length>4096)return reply({error:'UNAUTHORIZED'},401);
  const enc=new TextEncoder(),[a,b]=await Promise.all([crypto.subtle.digest('SHA-256',enc.encode(secret)),crypto.subtle.digest('SHA-256',enc.encode(token))]);let diff=0;const aa=new Uint8Array(a),bb=new Uint8Array(b);for(let i=0;i<aa.length;i++)diff|=aa[i]^bb[i];if(diff)return reply({error:'UNAUTHORIZED'},401);
@@ -59,4 +76,4 @@ export async function handler(req:Request,secret:string|undefined,f:typeof fetch
   try{return reply(await diagnostic(f,now,delay,body.assets[0] as Asset))}catch{return reply({error:'DIAGNOSTIC_EXECUTION_FAILED'},500)}
  }
  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>k!=='assets')||!Array.isArray(body.assets)||body.assets.length<1||body.assets.length>6||new Set(body.assets).size!==body.assets.length||body.assets.some((x:unknown)=>!ASSETS.includes(x as Asset)))return reply({error:'INVALID_ASSET_LIST'},400);
- const assets=body.assets as Asset[],results:Awaited<ReturnType<typeof analyzeAsset>>[]=new Array(assets.length),client=new Client(f,start+100000,now,delay);let i=0;await Promise.all(Array.from({length:Math.min(2,assets.length)},async()=>{while(i<assets.length){const k=i++;results[k]=await analyzeAsset(client,assets[k])}}));return reply({mode:'MANUAL_TECHNICAL_ANALYSIS_DRAFT',analysis_timestamp:iso(start),execution_duration_ms:now()-start,indicator_version:INDICATOR_VERSION,indicator_configuration:INDICATOR_CONFIG,provenance_contract_version:'ta-provenance-v1',reproducibility:'CONDITIONAL_ON_ORIGINAL_NORMALIZED_DATASET',...SAFETY,results});}
+ const assets=body.assets as Asset[],results:Awaited<ReturnType<typeof analyzeAsset>>[]=new Array(assets.length),client=new Client(f,start+100000,now,delay);let i=0;await Promise.all(Array.from({length:Math.min(2,assets.length)},async()=>{while(i<assets.length){const k=i++;results[k]=await analyzeAsset(client,assets[k])}}));return reply({mode:'MANUAL_TECHNICAL_ANALYSIS_DRAFT',schema_version:CONTEXT_SCHEMA,analysis_timestamp:iso(start),execution_duration_ms:now()-start,indicator_version:INDICATOR_VERSION,indicator_configuration:INDICATOR_CONFIG,provenance_contract_version:'ta-provenance-v1',reproducibility:'CONDITIONAL_ON_ORIGINAL_NORMALIZED_DATASET',...SAFETY,results});}
