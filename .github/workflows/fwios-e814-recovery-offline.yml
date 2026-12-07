@@ -1,0 +1,36 @@
+name: FWIOS E8.14 Journal and Recovery (Offline Only)
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'research/technical_analysis_sidecar/drawing_automation/journal_model.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/journal_model_test.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/recovery.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/recovery_test.mjs'
+      - '.github/workflows/fwios-e814-recovery-offline.yml'
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/drawing_automation/journal_model.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/journal_model_test.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/recovery.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/recovery_test.mjs'
+      - '.github/workflows/fwios-e814-recovery-offline.yml'
+permissions:
+  contents: read
+jobs:
+  offline-contract-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax checks (strictly offline)
+        run: |
+          node --check research/technical_analysis_sidecar/drawing_automation/journal_model.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/recovery.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/journal_model_test.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/recovery_test.mjs
+      - name: E8.14 offline fake ports only (NO network, DB, chart mutation)
+        run: node --test research/technical_analysis_sidecar/drawing_automation/journal_model_test.mjs research/technical_analysis_sidecar/drawing_automation/recovery_test.mjs
