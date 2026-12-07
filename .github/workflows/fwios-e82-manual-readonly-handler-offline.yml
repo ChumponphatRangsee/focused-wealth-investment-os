@@ -1,0 +1,26 @@
+name: FWIOS E8.2 manual read-only Sidecar v6 candidate tests
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/runtime_candidate/**'
+      - 'research/technical_analysis_sidecar/context/v6_bridge.d.mts'
+      - '.github/workflows/fwios-e82-manual-readonly-handler-offline.yml'
+permissions:
+  contents: read
+jobs:
+  v6-handler-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Strict type check actual pinned v6 copy, manual bridge and tests
+        run: |
+          deno check research/technical_analysis_sidecar/runtime_candidate/sidecar_v6/index.ts
+          deno check research/technical_analysis_sidecar/runtime_candidate/sidecar_v6/manual_context_test.ts
+      - name: Fully offline Deno request-handler synthetic tests; no network permission
+        run: deno test --no-check research/technical_analysis_sidecar/runtime_candidate/sidecar_v6/manual_context_test.ts
