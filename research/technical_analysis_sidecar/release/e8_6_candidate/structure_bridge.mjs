@@ -26,8 +26,9 @@ const block=reason=>({
  * Rejects OKX; preview engine is pinned to BYBIT_SPOT BTCUSDT only.
  * This is an in-memory format adapter, NOT OpenMarket read evidence.
  */
-export function summarizeVerifiedStructure({analysis,validatedInputs,validatedSummary}={}){
+export function summarizeVerifiedStructure(input={}){
  try{
+  const {analysis,validatedInputs,validatedSummary}=object(input)?input:{};
   if(!object(analysis)||!object(validatedSummary)||
      validatedSummary.status!=='READY_FOR_MANUAL_READ_ONLY_REVIEW'||
      validatedSummary.asset!=='BTC'||validatedSummary.provider!=='bybit'||
