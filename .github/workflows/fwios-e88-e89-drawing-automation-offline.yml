@@ -1,0 +1,28 @@
+name: FWIOS E8.8-E8.9 Drawing Writer Safety Gate (offline)
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/drawing_automation/**'
+      - '.github/workflows/fwios-e88-e89-drawing-automation-offline.yml'
+permissions:
+  contents: read
+jobs:
+  drawing-writer-no-network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Syntax-check pure planner and guarded writer
+        run: |
+          node --check research/technical_analysis_sidecar/drawing_automation/plan.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/writer.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/plan_test.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/writer_test.mjs
+      - name: Offline read-only and injected fake chart client tests (NO external calls)
+        run: |
+          node --test research/technical_analysis_sidecar/drawing_automation/plan_test.mjs research/technical_analysis_sidecar/drawing_automation/writer_test.mjs
