@@ -1,0 +1,38 @@
+name: FWIOS E8.7 BOS-CHoCH Manual Read-only Production Bundle
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/release/e8_7_prod/**'
+      - '.github/workflows/fwios-e87-bos-choch-readonly-release.yml'
+      - 'research/technical_analysis_sidecar/release/E8_7_BOS_CHOCH_RELEASE.md'
+permissions:
+  contents: read
+jobs:
+  e87-bos-choch-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 'v2.9.8'
+      - name: Verify E8.6 integrity and E8.7 only manual structure flag
+        run: |
+          node --test research/technical_analysis_sidecar/release/e8_6_candidate/source_contract_test.mjs
+          node --test research/technical_analysis_sidecar/release/e8_7_prod/release_gate_test.mjs
+          node --test research/technical_analysis_sidecar/release/e8_7_prod/structure_bridge_test.mjs
+      - name: Strict Deno type checks full manual-only function
+        run: |
+          deno check research/technical_analysis_sidecar/release/e8_7_prod/index.ts
+          deno check research/technical_analysis_sidecar/release/e8_7_prod/manual_context_test.ts
+          deno check research/technical_analysis_sidecar/release/e8_7_prod/structure_preview_test.ts
+      - name: 39 original and new Sidecar handler / structure tests
+        run: |
+          deno test --no-check research/technical_analysis_sidecar/release/e8_7_prod/market_structure_test.mjs
+          deno test --no-check research/technical_analysis_sidecar/release/e8_7_prod/manual_context_test.ts
+          deno test --no-check research/technical_analysis_sidecar/release/e8_7_prod/structure_preview_test.ts
