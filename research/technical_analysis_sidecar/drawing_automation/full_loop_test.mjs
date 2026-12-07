@@ -89,6 +89,7 @@ test('E8.13 only one remaining proposal after exact chart label replay',async()=
   anchors:[{time:Date.parse(p.last_close),price:a.break_level}],authorKind:'unknown'};
  e.f.drawingList.marks.push(prior);
  e.f.workspace.drawings.push({drawingId:prior.drawingId,tool:prior.tool,chartIndex:0});
+ delete e.release;
  const r=await run(e);assert.equal(r.status,'READY_BUT_WRITER_DISABLED');
  assert.equal(r.proposals.length,1);assert.equal(r.proposals[0].chartIndex,1);
  assert.ok(r.skipped.some(s=>s.reason==='ALREADY_EXISTS_NOOP'));
