@@ -66,3 +66,17 @@ Never creates database tables/triggers/functions, never writes to holdings or pr
 - **No automatic retries**, no response-size threshold increase, no tool discovery bypass, no Chart Writer, no Cron. Offline mocked transport tests are not an authenticated Cloud proof.
 - **DO NOT deploy from this PR without separate Production change approval and live source review.** After rollout, one separately authorized operator-invoked read-only test may return a safe failure class; immediately turn `FWIOS_E815_PROBE_ENABLED=false` again. Never provide credentials in chat.
 - Until cause determined and official provider-scope audit performed, decision stays `CLOUD_AUTH_NOT_VERIFIED` and Full Loop Writer `BLOCKED`.
+
+## 2026-12-08 — MCP_RESPONSE_TOO_LARGE investigation / candidate, CODE ONLY
+
+**Independent real operator result:** HTTP 503, status NOT_VERIFIED, reason CLOUD_MCP_TOOL_DISCOVERY_FAILED_NO_RETRY, tool_discovery_error_class MCP_RESPONSE_TOO_LARGE. This specifically isolates the failed MCP tools/list body-size check: the old generic response reader rejected a response whose advertised Content-Length exceeded 160000 bytes or whose accumulated text length exceeded 160000 characters. This does **not** reveal the exact response size or prove all tool scopes; it also does not prove the OpenMarket token is invalid.
+
+**Candidate change:**
+- Keep original general MCP response maximum at 160000 bytes for initialize and chart reads.
+- Increase **only** tools/list response cap to **2 MiB per page**, applied to both Content-Length preflight and streamed byte counts. Stop/cancel reader immediately if the cap is exceeded. No unbounded response buffering and no raw provider bodies or tool schemas exposed to the caller/logs.
+- Support MCP 2025-03-26 nextCursor with a bounded maximum 8 pages and 250 uniquely named tools total. Reject malformed/repeated cursors, duplicate tools, incomplete catalogs or tool-list responses that exceed those caps. Tool inventory name discovery is not provider-issued scope attestation, and visibility of any broker/trade tool is a STOP_FOR_REVIEW.
+- Validate fake >160KB / <2MiB responses, too-large advertised or streamed bodies, Unicode chunk boundaries, pagination and repeated cursor loops in offline tests. **No real Cloud MCP integration tests are claimed.**
+- Continue to require JWT plus operator secret, and FWIOS_E815_PROBE_ENABLED='true' manually only for one controlled read-only smoke test. No automatic retry, no chart write, database, trading, price worker or scheduler action.
+- **Release state: CODE_ONLY_UNTIL_SEPARATE_DEPLOY_APPROVAL.** User's failed test does not authorize deploying this candidate. Current Production deployed E8.15 remains unchanged until a separate approved change and full readback; keep the enable flag false in the interim. Never post Secret/Token/JWT to GitHub or chat.
+- After any authorized future deployment, run only one manual Cloud test; then set enabled flag false and report status, reason, tool_discovery_error_class, workspace version and drawing count, without credentials.
+
