@@ -1,6 +1,15 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
 
+## 2026-12-08 — E8.15 MCP tools/list safe diagnostics DEPLOYED; Cloud Auth still NOT VERIFIED
+
+- Operator reported a **real** Supabase Cloud Probe failure: `status=NOT_VERIFIED` / `reason=CLOUD_MCP_TOOL_DISCOVERY_FAILED_NO_RETRY`. The old code caught all MCP tools/list failures under one generic reason; vendor HTTP status/root cause was not observable from exposed Supabase logs. This is NOT proof of bad token or of successful chart access. Operator confirmed manually setting `FWIOS_E815_PROBE_ENABLED=false` before this deploy; actual secret value cannot be independently introspected through the connected connector.
+- User **explicitly authorized** deploying the sanitized diagnostic-only fix. GitHub PR **#182** squash-merged at `ad6c881a843701e900f41943b6b53e6a2d20dfca` after **22/22 offline tests PASS** and **4/4 CI checks PASS**. No authenticated post-deploy test was attempted by the assistant.
+- Supabase Production `fwios-e815-openmarket-auth-probe` **v7→v8 ACTIVE**, `verify_jwt=true`, bundle SHA `6022f258afa5d630b75495b8a0b94cc4d4ba3cb3168bcc81699cc8b1f4eb54a7`. Exact `index.ts` and `probe.mjs` files read back against pinned merged GitHub. New `tool_discovery_error_class` is a fixed, secret-safe category for 401/403/network/timeout/response-size/JSON-RPC errors; original fail-closed status and reason remain the same. It does not reveal raw provider details.
+- Existing source/price workers not changed by this deployment. OpenMarket `Bff6ymmQ` remained **version 40**, BTCUSDT BYBIT_SPOT 4h/1d, original **2 HorizontalLines unchanged**. Named Cron query found no chart/BOS/CHoCH entries. No DB DDL, Secrets, chart additions, portfolio/trades or scheduler mutations.
+- **Release decision: `CLOUD_AUTH_NOT_VERIFIED`, `BLOCKED_CLOUD_AUTH_AND_DURABLE_JOURNAL`.** Next step: one operator-authorized JWT + operator-secret-protected read-only test with `FWIOS_E815_PROBE_ENABLED=true` temporarily, collect sanitized `status`, `reason`, `tool_discovery_error_class`, then immediately reset enable flag to `false`. Never send Token, JWT or secrets in chat. Scope/permission verification still separately required. `auto_trade=false`, `portfolio_mutation=false`, Shadow Automation OFF, Capital Lineage Production BLOCKED.
+
+
 ## 2026-12-07 — E8.15 — Supabase Cloud OpenMarket READ-ONLY Probe DEPLOYED, Cloud OAuth NOT VERIFIED
 
 - User authorized advancing E8.15 **read-only Cloud Authentication Probe**; GitHub PR #181 merged at `da0c4a22e0ac575a44583a1d368c20e8dc67c89f`. CI **4/4 PASS**, E8.15 injected transport tests **16/16 PASS**, Deno Edge TypeScript check PASS. This is not end-to-end Cloud authentication evidence.
