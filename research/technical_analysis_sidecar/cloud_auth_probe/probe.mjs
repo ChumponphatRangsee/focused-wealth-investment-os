@@ -26,7 +26,22 @@ export async function runCloudAuthReadOnlyProbe({token,transport}={}){
    return exit('NOT_VERIFIED','REMOTE_MCP_INITIALIZE_NOT_AUTHENTICATED');
  let listing;
  try{listing=await transport.listTools(token,session)}
- catch{return exit('NOT_VERIFIED','CLOUD_MCP_TOOL_DISCOVERY_FAILED_NO_RETRY')}
+ catch(error){
+  // A sanitized, fixed-vocabulary diagnostic only. Never include raw provider
+  // message, headers, token, payload or exception content in response.
+  const allowed=new Set([
+   'MCP_HTTP_400','MCP_HTTP_401','MCP_HTTP_403','MCP_HTTP_404',
+   'MCP_HTTP_405','MCP_HTTP_406','MCP_HTTP_408','MCP_HTTP_413',
+   'MCP_HTTP_415','MCP_HTTP_429','MCP_HTTP_500','MCP_HTTP_502',
+   'MCP_HTTP_503','MCP_HTTP_504','MCP_HTTP_OTHER',
+   'MCP_REQUEST_TIMEOUT','MCP_NETWORK_FAILURE',
+   'MCP_RESPONSE_TOO_LARGE','MCP_JSONRPC_ERROR',
+   'MCP_INVALID_ENVELOPE','MCP_INVALID_TOOL_LIST']);
+  const code=error instanceof Error&&allowed.has(error.message)?
+   error.message:'MCP_UNCLASSIFIED_FAILURE';
+  return exit('NOT_VERIFIED','CLOUD_MCP_TOOL_DISCOVERY_FAILED_NO_RETRY',
+   {tool_discovery_error_class:code});
+ }
  if(!names(listing?.names)||listing?.hasMore===true)
    return exit('NOT_VERIFIED','INCOMPLETE_OR_INVALID_MCP_TOOL_LIST');
  if(listing.names.some(isTradeTool))

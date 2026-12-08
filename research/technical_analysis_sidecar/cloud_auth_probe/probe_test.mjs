@@ -103,3 +103,37 @@ test('E8.15 rejects mismatched drawing count even when version matches',async()=
  const e=fixture();e.d.marks=[];
  assert.equal((await run(e)).reason,'WORKSPACE_OR_MARK_MEMBERSHIP_UNVERIFIED');
 });
+
+test('E8.15 sanitized discovery returns only fixed HTTP 401 classification',async()=>{
+ const e=fixture(); e.transport.listTools=async()=>{throw Error('MCP_HTTP_401')};
+ const r=await run(e);
+ assert.equal(r.status,'NOT_VERIFIED');
+ assert.equal(r.reason,'CLOUD_MCP_TOOL_DISCOVERY_FAILED_NO_RETRY');
+ assert.equal(r.tool_discovery_error_class,'MCP_HTTP_401');
+ assert.equal(e.calls.show,0);
+});
+test('E8.15 sanitized discovery tells 403 from 401 without exposing headers',async()=>{
+ const e=fixture(); e.transport.listTools=async()=>{throw Error('MCP_HTTP_403')};
+ const r=await run(e); assert.equal(r.tool_discovery_error_class,'MCP_HTTP_403');
+ assert.equal(e.calls.show,0);
+});
+test('E8.15 sanitized discovery identifies large tool-list reply',async()=>{
+ const e=fixture(); e.transport.listTools=async()=>{throw Error('MCP_RESPONSE_TOO_LARGE')};
+ const r=await run(e); assert.equal(r.tool_discovery_error_class,'MCP_RESPONSE_TOO_LARGE');
+});
+test('E8.15 sanitized discovery identifies MCP JSONRPC error',async()=>{
+ const e=fixture(); e.transport.listTools=async()=>{throw Error('MCP_JSONRPC_ERROR')};
+ const r=await run(e); assert.equal(r.tool_discovery_error_class,'MCP_JSONRPC_ERROR');
+});
+test('E8.15 sanitized discovery suppresses raw provider error and secret',async()=>{
+ const e=fixture(); const leaked='DO-NOT-SHOW-PRIVATE-TOKEN';
+ e.transport.listTools=async()=>{throw Error('Remote 403 token='+leaked)};
+ const r=await run(e);assert.equal(r.tool_discovery_error_class,'MCP_UNCLASSIFIED_FAILURE');
+ assert.equal(JSON.stringify(r).includes(leaked),false);
+});
+test('E8.15 sanitized discovery network and timeout are bounded categories',async()=>{
+ for(const code of ['MCP_REQUEST_TIMEOUT','MCP_NETWORK_FAILURE','MCP_INVALID_ENVELOPE']){
+  const e=fixture(); e.transport.listTools=async()=>{throw Error(code)};
+  assert.equal((await run(e)).tool_discovery_error_class,code);
+ }
+});
