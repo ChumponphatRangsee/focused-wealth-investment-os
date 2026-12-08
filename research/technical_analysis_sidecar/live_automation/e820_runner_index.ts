@@ -5,7 +5,7 @@
 // No tables, Postgres functions, Cron or market price writes.
 import postgres from 'npm:postgres@3.4.3';
 import {
-  RUNNER_VERSION,UPSTREAM,TOKEN_VAULT_NAME,validBody,jwtShape,
+  RUNNER_VERSION,UPSTREAM,TOKEN_VAULT_NAME,GATEWAY_VAULT_NAME,validBody,jwtShape,
   timingSafeEqual,block,summarizeUpstream,MAX_UPSTREAM_BYTES
 } from './e820_runner_core.mjs';
 
@@ -79,15 +79,25 @@ Deno.serve(async(req:Request)=>{
   if(!timingSafeEqual(provided,expected))
     return reply(403,block('RUNNER_SERVICE_AUTH_REQUIRED'));
 
-  // Legacy anon JWT has the minimum gateway scope required for a
-  // READ-ONLY E8.19 call. Project metadata confirms the legacy anon JWT is
-  // enabled. E8.19 independently enforces the existing operator secret and
-  // Sidecar independently verifies its JWT + probe-token.
-  // Never forward service_role credentials to an unnecessary read path.
-  const gatewayJwt=Deno.env.get('SUPABASE_ANON_KEY')||'';
+  // Legacy anon JWT is a public, project-enabled credential used only
+  // to pass the E8.19 JWT gateway. The Edge runtime does NOT reliably
+  // provision SUPABASE_ANON_KEY in the enabled legacy JWT format.
+  // Read the pinned public JWT via a separate private Vault entry AFTER
+  // the dedicated service-to-service bearer token was authenticated.
+  // E8.19 still requires its own operator secret, and the Sidecar separately
+  // checks its existing probe token. Never use a service_role credential.
+  let gatewayJwt:string|null=null;
+  try{
+    const jwtRows=await db.unsafe(
+      'SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name=$1 LIMIT 1',
+      [GATEWAY_VAULT_NAME]
+    );
+    gatewayJwt=typeof jwtRows?.[0]?.decrypted_secret==='string'?
+      jwtRows[0].decrypted_secret:null;
+  }catch{return reply(503,block('GATEWAY_JWT_VAULT_READ_FAILED'))}
+  if(typeof gatewayJwt!=='string'||!jwtShape(gatewayJwt))
+    return reply(503,block('GATEWAY_JWT_NOT_CONFIGURED'));
   const operatorSecret=Deno.env.get('FWIOS_E815_PROBE_ACCESS_SECRET')||'';
-  if(!jwtShape(gatewayJwt))
-    return reply(503,block('INTERNAL_ANON_JWT_NOT_CONFIGURED'));
   if(operatorSecret.length<24)
     return reply(503,block('INTERNAL_OPERATOR_SECRET_NOT_CONFIGURED'));
 

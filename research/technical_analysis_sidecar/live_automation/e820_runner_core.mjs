@@ -3,6 +3,7 @@
 export const RUNNER_VERSION='fwios-e820-one-shot-readonly-runner-v1';
 export const UPSTREAM='https://ysjbmeukwbfnxnwqchuq.supabase.co/functions/v1/fwios-e819-live-first-readonly';
 export const TOKEN_VAULT_NAME='fwios_e820_runner_token';
+export const GATEWAY_VAULT_NAME='fwios_e820_gateway_legacy_anon_jwt';
 export const ONE_SHOT_MODE='LIVE_READONLY_ONCE';
 export const MAX_UPSTREAM_BYTES=128*1024;
 const asObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);

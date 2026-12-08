@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
- RUNNER_VERSION,UPSTREAM,TOKEN_VAULT_NAME,ONE_SHOT_MODE,
+ RUNNER_VERSION,UPSTREAM,TOKEN_VAULT_NAME,GATEWAY_VAULT_NAME,ONE_SHOT_MODE,
  timingSafeEqual,validBody,jwtShape,safeToken,
  summarizeUpstream,block
 } from './e820_runner_core.mjs';
@@ -18,6 +18,7 @@ test('E8.20 no arbitrary body, operations or schedule',()=>{
 });
 test('E8.20 Vault uses its own dedicated secret, not price tokens',()=>{
  assert.equal(TOKEN_VAULT_NAME,'fwios_e820_runner_token');
+ assert.equal(GATEWAY_VAULT_NAME,'fwios_e820_gateway_legacy_anon_jwt');
  assert.equal(UPSTREAM,'https://ysjbmeukwbfnxnwqchuq.supabase.co/functions/v1/fwios-e819-live-first-readonly');
  assert.equal(RUNNER_VERSION,'fwios-e820-one-shot-readonly-runner-v1');
 });
@@ -104,9 +105,11 @@ test('E8.20 no network/trade/db DDL/Cron in new runner source',()=>{
  assert.match(s,/verify_jwt=false/); // deployment must keep custom auth verified in preflight
  assert.match(s,/x-fwios-e820-runner-token/);
  assert.match(s,/FWIOS_E815_PROBE_ACCESS_SECRET/);
- assert.match(s,/SUPABASE_ANON_KEY/);
+ assert.match(s,/GATEWAY_VAULT_NAME/);
+ assert.match(s,/GATEWAY_JWT_NOT_CONFIGURED/);
+ assert.match(s,/GATEWAY_JWT_VAULT_READ_FAILED/);
+ assert.doesNotMatch(s,/Deno\.env\.get\('SUPABASE_ANON_KEY'\)/);
  assert.doesNotMatch(s,/Deno\.env\.get\('SUPABASE_SERVICE_ROLE_KEY'\)/);
- assert.match(s,/INTERNAL_ANON_JWT_NOT_CONFIGURED/);
  assert.match(s,/INTERNAL_OPERATOR_SECRET_NOT_CONFIGURED/);
  assert.match(s,/vault\.decrypted_secrets/);
  assert.match(s,/method:'POST',redirect:'error'/);
