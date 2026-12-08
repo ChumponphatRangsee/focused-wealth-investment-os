@@ -3,11 +3,12 @@
 // Runtime: verify_jwt=true AND second operator secret; disabled by default.
 // OpenMarket MCP endpoint and Bearer token transport still need provider validation.
 import {runCloudAuthReadOnlyProbe,PROBE_VERSION} from './probe.mjs';
+import {readBoundedMcpBody,discoverBoundedToolNames,MCP_DEFAULT_MAX_BYTES,MCP_TOOL_LIST_MAX_BYTES} from './bounded_discovery.mjs';
 
 const MCP_URL='https://mcp.openmarket.xyz/';
 const WORKSPACE='Bff6ymmQ';
 const PROTOCOL='2025-03-26';
-const MAX_BYTES=160000;
+const MAX_BYTES=MCP_DEFAULT_MAX_BYTES;
 const response=(status:number,body:Record<string,unknown>)=>
  new Response(JSON.stringify({version:PROBE_VERSION,auto_trade:false,
   portfolio_mutation:false,chart_mutation:false,writer_enabled:false,...body}),{
@@ -67,10 +68,10 @@ class McpReadOnlyTransport{
     'MCP_HTTP_'+result.status:'MCP_HTTP_OTHER');
   }
   if(notification)return {data:{},sessionId:undefined};
-  const size=Number(result.headers.get('content-length')||0);
-  if(size>MAX_BYTES)throw new Error('MCP_RESPONSE_TOO_LARGE');
-  const raw=await result.text();
-  if(raw.length>MAX_BYTES)throw new Error('MCP_RESPONSE_TOO_LARGE');
+  // The large tool listing contains schemas; bounded bytes prevent excessive memory.
+  // All other RPC replies retain the original 160KB cap.
+  const maxBytes=method==='tools/list'?MCP_TOOL_LIST_MAX_BYTES:MAX_BYTES;
+  const raw=await readBoundedMcpBody(result,maxBytes);
   return {data:unwrap(raw,result.headers.get('content-type')||'',id),
    sessionId:result.headers.get('mcp-session-id')||undefined};
  }
@@ -87,12 +88,10 @@ class McpReadOnlyTransport{
   return session;
  }
  async listTools(token:string,session:{protocolVersion:string,sessionId?:string}){
-  const r=await this.rpc(token,'tools/list',{},session);
-  const tools=r.data.tools;
-  if(!Array.isArray(tools)||tools.length>250)
-   throw new Error('MCP_INVALID_TOOL_LIST');
-  return {names:tools.map(x=>(x as Record<string,unknown>)?.name),
-    hasMore:!!r.data.nextCursor};
+  return discoverBoundedToolNames(async(cursor)=>{
+   const r=await this.rpc(token,'tools/list',cursor?{cursor}:{},session);
+   return r.data;
+  });
  }
  private async callReadonly(token:string,session:{protocolVersion:string,sessionId?:string},
   name:'chart_show'|'chart_drawing_list',args:Record<string,unknown>){
