@@ -7,7 +7,7 @@
 - The user specifically elected to run the recovery tests **in Supabase Production**, not an isolated environment, and subsequently authorized creating the previously proposed private Durable Drawing Journal and Workspace Lease.
 - Production Project `ysjbmeukwbfnxnwqchuq`. GitHub PR **#186** merged, pinned commit `af93494ea0337298bfb977b615e7394d0085a994`, CI 4/4 PASS. The exact SQL blob at `research/technical_analysis_sidecar/drawing_automation/E8_17_PRIVATE_JOURNAL_STORAGE_FOUNDATION.sql` was applied **one time** using Supabase `apply_migration`:
   - Actual database migration `20261208044722_fwios_e817_private_chart_recovery_storage_v1` — success.
-  - Exact original source preserved at `supabase/migrations/20261208044722_fwios_e817_private_chart_recovery_storage_v1.sql` for audit, not applied again.
+  - Exact original source is preserved under `research/technical_analysis_sidecar/drawing_automation/E8_17_PRIVATE_JOURNAL_STORAGE_FOUNDATION.sql`; the applied database migration version is recorded in Supabase. The price-only `supabase/migrations/` repository allowlist is intentionally left unchanged.
 - Changes were restricted to private schema `fwios_chart_internal`, tables `drawing_journal` and `workspace_lease`; FORCE RLS on both; explicit deny of schema and DML to PUBLIC/anon/authenticated/service_role. No functions, triggers, Edge deployment, additional Secrets, Cron, broker or chart mutations.
 - Test data written **only** under `workspace_id='__FWIOS_RECOVERY_PROBE__'`, `is_test=true`, event `TEST_E817_20261208_A`. **No table row** was written for live workspace `Bff6ymmQ`. Synthetic test state retained, not hard-deleted.
 
