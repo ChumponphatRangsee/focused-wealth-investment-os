@@ -95,7 +95,7 @@ Deno.serve(async(req:Request)=>{
     gatewayJwt=typeof jwtRows?.[0]?.decrypted_secret==='string'?
       jwtRows[0].decrypted_secret:null;
   }catch{return reply(503,block('GATEWAY_JWT_VAULT_READ_FAILED'))}
-  if(!jwtShape(gatewayJwt))
+  if(typeof gatewayJwt!=='string'||!jwtShape(gatewayJwt))
     return reply(503,block('GATEWAY_JWT_NOT_CONFIGURED'));
   const operatorSecret=Deno.env.get('FWIOS_E815_PROBE_ACCESS_SECRET')||'';
   if(operatorSecret.length<24)
