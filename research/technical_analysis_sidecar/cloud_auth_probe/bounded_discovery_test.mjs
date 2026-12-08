@@ -65,9 +65,10 @@ test('E8.15 MCP listing never treats partial over-page-cap listing as complete',
 });
 test('E8.15 MCP listing enforces unique names and max tool count across pages',async()=>{
  await assert.rejects(discoverBoundedToolNames(async()=>({tools:[{name:'chart_show'},{name:'chart_show'}]})),/MCP_INVALID_TOOL_LIST/);
- await assert.rejects(discoverBoundedToolNames(async cursor=>cursor?
-  {tools:[{name:'tool_251'}]}:
-  {tools:Array.from({length:250},(_,i)=>({name:'tool_'+i})),nextCursor:'next'})),/MCP_INVALID_TOOL_LIST/);
+ await assert.rejects(discoverBoundedToolNames(async cursor=>{
+  if(cursor) return {tools:[{name:'tool_251'}]};
+  return {tools:Array.from({length:250},(_,i)=>({name:'tool_'+i})),nextCursor:'next'};
+ }),/MCP_INVALID_TOOL_LIST/);
 });
 test('E8.15 MCP listing rejects invalid shapes and long cursors',async()=>{
  await assert.rejects(discoverBoundedToolNames(async()=>({tools:null})),/MCP_INVALID_TOOL_LIST/);
