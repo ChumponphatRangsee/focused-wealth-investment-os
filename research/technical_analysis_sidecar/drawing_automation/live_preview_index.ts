@@ -54,18 +54,22 @@ Deno.serve(async (req:Request)=>{
    const decision=await runLiveFirstReadOnly({
       sourceJwt:match[1],probeToken:sourceToken,chartReadOnly:chart
    });
+   // Use a narrow Record view because the fail-closed result union contains
+   // fewer fields than successful preflight. No raw token/header is serialized.
+   const fields:Record<string,unknown>=decision;
+   const status=typeof fields.status==='string'?fields.status:'BLOCKED';
    // Only return allowlisted operational status data and non-secret prices.
    // Full source JSON, response headers, credentials never emitted.
-   const verdict=decision.status==='NOOP'||decision.status==='READY_BUT_WRITER_DISABLED'?200:503;
+   const verdict=status==='NOOP'||status==='READY_BUT_WRITER_DISABLED'?200:503;
    return respond(verdict,{
-     status:decision.status,reason:decision.reason??null,
+     status,reason:fields.reason??null,
      workspace_id:'Bff6ymmQ',
-     workspace_version:decision.workspace_version??null,
-     source_analysis_id:decision.source_analysis_id??null,
-     preflight_status:decision.preflight_status??null,
-     preflight_reason:decision.preflight_reason??null,
-     proposals:decision.proposals??[],
-     skipped:decision.skipped??[],review:decision.review??[],
+     workspace_version:fields.workspace_version??null,
+     source_analysis_id:fields.source_analysis_id??null,
+     preflight_status:fields.preflight_status??null,
+     preflight_reason:fields.preflight_reason??null,
+     proposals:fields.proposals??[],
+     skipped:fields.skipped??[],review:fields.review??[],
      chart_tab_required:false,
      provider_scope_certified:false,
      production_chart_writer_released:false
