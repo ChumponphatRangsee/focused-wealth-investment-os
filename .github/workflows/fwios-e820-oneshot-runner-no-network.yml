@@ -1,0 +1,30 @@
+name: FWIOS E8.20 One-shot Vault Runner (NO NETWORK)
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/live_automation/**'
+      - '.github/workflows/fwios-e820-oneshot-runner-no-network.yml'
+permissions:
+  contents: read
+jobs:
+  oneshot-server-auth-guards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Typecheck Edge custom-auth handler without deploying
+        run: deno check research/technical_analysis_sidecar/live_automation/e820_runner_index.ts
+      - name: Node source syntax check
+        run: |
+          node --check research/technical_analysis_sidecar/live_automation/e820_runner_core.mjs
+          node --check research/technical_analysis_sidecar/live_automation/e820_runner_core_test.mjs
+      - name: No-network service-token and upstream response tests
+        run: node --test research/technical_analysis_sidecar/live_automation/e820_runner_core_test.mjs
