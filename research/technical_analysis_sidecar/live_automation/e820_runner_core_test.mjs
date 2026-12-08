@@ -104,7 +104,10 @@ test('E8.20 no network/trade/db DDL/Cron in new runner source',()=>{
  assert.match(s,/verify_jwt=false/); // deployment must keep custom auth verified in preflight
  assert.match(s,/x-fwios-e820-runner-token/);
  assert.match(s,/FWIOS_E815_PROBE_ACCESS_SECRET/);
- assert.match(s,/SUPABASE_SERVICE_ROLE_KEY/);
+ assert.match(s,/SUPABASE_ANON_KEY/);
+ assert.doesNotMatch(s,/Deno\.env\.get\('SUPABASE_SERVICE_ROLE_KEY'\)/);
+ assert.match(s,/INTERNAL_ANON_JWT_NOT_CONFIGURED/);
+ assert.match(s,/INTERNAL_OPERATOR_SECRET_NOT_CONFIGURED/);
  assert.match(s,/vault\.decrypted_secrets/);
  assert.match(s,/method:'POST',redirect:'error'/);
  assert.match(s,/body:'\{\}'/);
