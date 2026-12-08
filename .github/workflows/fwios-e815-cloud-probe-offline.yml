@@ -29,3 +29,5 @@ jobs:
         run: node --check research/technical_analysis_sidecar/cloud_auth_probe/probe.mjs
       - name: Offline fake transport tests (no external API)
         run: node --test research/technical_analysis_sidecar/cloud_auth_probe/probe_test.mjs
+      - name: Offline bounded-size and pagination regression tests (no external API)
+        run: node --test research/technical_analysis_sidecar/cloud_auth_probe/bounded_discovery_test.mjs
