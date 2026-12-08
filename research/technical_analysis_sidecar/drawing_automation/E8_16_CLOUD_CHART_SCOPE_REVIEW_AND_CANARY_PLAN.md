@@ -36,7 +36,7 @@ The reported zero advertised trading tools is encouraging, **not** formal proof 
 ## 3. Guardrails unchanged
 
 - `auto_trade=false`, `portfolio_mutation=false`, `chart_mutation=false` for the current probe; separate chart writer **disabled**. No broker APIs, account/portfolio/price mutations, Shadow Automation `OFF`, Capital Lineage Production `BLOCKED`.
-- `FWIOS_E815_PROBE_ENABLED=false` is **operator-reported**, not independently readable from Secrets via the connected Supabase API. Do not toggle it or run the probe again merely for paperwork.
+- `FWIOS_E815_PROBE_ENABLED=false` was operator-reported **before the most recent successful Cloud Probe**, not confirmed after that run. The active Secret value cannot be independently read via connected tools. Operator must return/verify it to `false`; do not run the probe again merely for paperwork.
 - Preserve existing drawing IDs `976c16e352544ff49c156c5a60684c9d` and `565194a3873c435e964517d4bb448ada`, and all human/unknown marks. No update/delete/rollback by automation.
 - No Production DDL, migration, Edge Writer deployment, Cron creation, auto drawing or manual live canary is authorized by this review. Do not change v9 Sidecar source/indicators or pin a synthetic signal.
 
