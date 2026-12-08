@@ -79,20 +79,25 @@ Deno.serve(async(req:Request)=>{
   if(!timingSafeEqual(provided,expected))
     return reply(403,block('RUNNER_SERVICE_AUTH_REQUIRED'));
 
-  // This JWT is used only for a request to the user's existing locked-down
-  // E8.19 endpoint. It is never sent to the client or logged.
-  const serviceJwt=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'';
+  // Legacy anon JWT has the minimum gateway scope required for a
+  // READ-ONLY E8.19 call. Project metadata confirms the legacy anon JWT is
+  // enabled. E8.19 independently enforces the existing operator secret and
+  // Sidecar independently verifies its JWT + probe-token.
+  // Never forward service_role credentials to an unnecessary read path.
+  const gatewayJwt=Deno.env.get('SUPABASE_ANON_KEY')||'';
   const operatorSecret=Deno.env.get('FWIOS_E815_PROBE_ACCESS_SECRET')||'';
-  if(!jwtShape(serviceJwt)||operatorSecret.length<24)
-    return reply(503,block('INTERNAL_GATEWAY_CREDENTIAL_NOT_CONFIGURED'));
+  if(!jwtShape(gatewayJwt))
+    return reply(503,block('INTERNAL_ANON_JWT_NOT_CONFIGURED'));
+  if(operatorSecret.length<24)
+    return reply(503,block('INTERNAL_OPERATOR_SECRET_NOT_CONFIGURED'));
 
   let upstream:Response;
   try{
     upstream=await fetch(UPSTREAM,{
       method:'POST',redirect:'error',cache:'no-store',
       headers:{
-        authorization:'Bearer '+serviceJwt,
-        apikey:serviceJwt,
+        authorization:'Bearer '+gatewayJwt,
+        apikey:gatewayJwt,
         'x-fwios-e815-probe-secret':operatorSecret,
         'content-type':'application/json',
         accept:'application/json'
