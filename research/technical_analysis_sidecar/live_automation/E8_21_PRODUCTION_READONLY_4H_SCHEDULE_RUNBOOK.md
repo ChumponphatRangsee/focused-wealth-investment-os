@@ -1,0 +1,26 @@
+# E8.21 — Production BTCUSDT 4H closed-bar automated READ-ONLY schedule
+
+**Date:** 2026-12-08 (Asia/Bangkok). Scope: user-approved recurring **read-only** polling after each completed 4-hour BYBIT_SPOT BTCUSDT candle using the already verified E8.20 one-shot Cloud chain. **No Automatic Drawing**, no trading, no new tables/functions/triggers, no Price Pipeline or portfolio mutations, no Shadow Automation and no Capital Lineage Production activation.
+
+## Authoritative state and evidence
+
+- E8.20 `fwios-e820-live-readonly-once` v3 ACTIVE, with dedicated strong 256-bit Vault caller token `fwios_e820_runner_token`, legacy anon gateway JWT safely stored in a separate Vault entry, a protected `fwios-e819-live-first-readonly` (verify_jwt=true) and an unmodified protected Sidecar. The Runner accepts only body `{"mode":"LIVE_READONLY_ONCE"}`.
+- Existing real `pg_net` request ID **12211**: HTTP 200, `READONLY_LIVE_HTTP_VERIFIED`, upstream E8.19 200 NOOP, `NO_NEW_CONFIRMED_BOS_CHOCH_AT_LAST_CLOSE`, proposals 0 and skips 2. This proves the manual one-shot path; it **does not prove recurring Cron has run**.
+- Supabase Production cron.timezone was `GMT`, SQL session timezone `UTC`; existing job names 15–20 are unrelated Price/Portfolio/retention jobs and are **untouched**. A new job is named exactly `fwios-e821-btc-4h-closed-readonly`.
+- The schedule is **`7 0,4,8,12,16,20 * * *` in UTC**, 7 minutes after the 4H close boundary, every day including weekends. Bangkok times (UTC+07): **03:07, 07:07, 11:07, 15:07, 19:07, 23:07**. This is one scheduled operation per 4H slot, at most **six daily invocations**. It calls E8.20 which inspects both 4H and 1D timeframes and returns NOOP or READY_BUT_WRITER_DISABLED; no duplicate 1D schedule.
+- Exact SQL under `research/technical_analysis_sidecar/live_automation/E8_21_PROD_READONLY_4H_CRON.sql` in GitHub (not `supabase/migrations/`, whose repository scope is Price Service only). One guard-protected `cron.schedule` call; dynamic secret lookup from `vault.decrypted_secrets` **inside the job command**, with no literal JWT/token. If the job name already exists, any chart Cron exists, UTC not verified, 12211 success missing, Vault token missing, or live chart Journal/Lease already changed, the transaction raises and **does not schedule**.
+- Supabase's `cron.schedule` only triggers a Postgres statement that enqueues a single asynchronous `net.http_post`; successful `cron.job_run_details` means **enqueued**, NOT HTTP 200, NOT a BOS/CHoCH or Writer success. Actual HTTP and resulting source analysis must be checked via `net._http_response` / Edge logs. `pg_net` is asynchronous; missing receipt or ambiguous timeout is NOT automatically retried.
+
+## Production execution
+
+1. Pin GitHub current main/CI and exact SQL. Preflight Supabase Production: GMT cron timezone; one enabled Vault Runner token and separate gateway JWT; Edge v3 ACTIVE with exact bundle and verify_jwt=false for isolated custom-auth endpoint only; upstream E8.19 verify_jwt=true; real OpenMarket v40 with 2 original lines, live Chart Journal/Lease 0; 12211 receipt 200; no existing chart Cron.
+2. Execute guarded SQL **exactly once** with Supabase `execute_sql` operator privileges; the new Cron job is explicitly authorized for **read-only polling only**. No migration, Supabase Edge deploy, new database function, Price Worker or chart write is part of E8.21.
+3. Immediately read `cron.job` by exact jobname. Verify `active=true`, unique row, exact schedule, full command fixed to E8.20 URL/mode, uses Vault subquery, no literal secret. Check other jobs 15–20 remain unchanged. Read OpenMarket show/list + DB chart Journal/Lease zero.
+4. At **the next scheduled slot**, check `cron.job_run_details` for the job ID, then correlate with `net._http_response` request IDs/Edge function logs. **Do not claim an automatic HTTP result in this chat unless an actual scheduled run has already occurred and has been independently observed.** Prior E8.20 receipt 12211 already establishes the actual HTTP 200 chain.
+5. Operational classifications: `READONLY_LIVE_HTTP_VERIFIED / NOOP` = no new last-close BOS/CHoCH (normal); `READY_BUT_WRITER_DISABLED` = candidate exists but **no chart changes**; any 4xx/5xx, missing receipt or conflicting source = monitor/fail-closed. Never backfill missed schedule slots or auto-retry ambiguous requests. Retain operational receipts under existing retention policy, no new ledger.
+
+## Kill switch / change control
+
+Operator can **pause** by disabling the exact `cron.job.active` via authorized maintenance, or explicitly `cron.unschedule('fwios-e821-btc-4h-closed-readonly')` after a separate stop request and readback. Do not delete or rotate the **shared E8.20 Vault token** casually; it is used by the manually verified one-shot route too. Never touch the existing Price/Portfolio Crons. E8.20 only calls existing E8.19 read-only (no chart ADD, UPDATE, REMOVE). The protected Sidecar/Chart Read-only pipeline is unchanged.
+
+**Release classification:** `AUTOMATED_READONLY_CRON_INSTALLED` only after actual `cron.job` readback; `FIRST_AUTOMATED_HTTP=NOT_VERIFIED` until first scheduled request. `RECOVERY_READY_FOR_CONTROLLED_CANARY=false`, `CHART_WRITER=BLOCKED`, `auto_trade=false`, `portfolio_mutation=false`, Shadow Automation OFF, Capital Lineage Production BLOCKED.
