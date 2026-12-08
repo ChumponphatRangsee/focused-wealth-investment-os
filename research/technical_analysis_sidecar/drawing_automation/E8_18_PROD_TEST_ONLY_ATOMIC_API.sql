@@ -45,6 +45,7 @@ DECLARE
  v_new_fence bigint;
  v_exp timestamptz;
  v_changed integer;
+ v_event_found boolean;
 BEGIN
  IF p_action NOT IN ('RESERVE','DISPATCH','UNKNOWN','COMMIT')
     OR p_workspace NOT IN ('__FWIOS_E818_ATOMIC_RACE__','__FWIOS_E818_ATOMIC_COMMIT__')
@@ -59,6 +60,7 @@ BEGIN
 
  SELECT * INTO v_event FROM fwios_chart_internal.drawing_journal
  WHERE event_key=p_event_key;
+ v_event_found:=FOUND;
 
  IF p_action='RESERVE' THEN
     IF p_payload_sha256 IS NULL OR p_payload_sha256 !~ '^[0-9a-f]{64}$'
@@ -66,7 +68,7 @@ BEGIN
        OR p_chart_index IS NULL OR p_chart_index NOT IN (0,1) THEN
       RETURN jsonb_build_object('status','BLOCKED','reason','INVALID_TEST_PAYLOAD');
     END IF;
-    IF FOUND THEN
+    IF v_event_found THEN
       IF v_event.workspace_id<>p_workspace OR v_event.payload_sha256<>p_payload_sha256
          OR v_event.chart_index<>p_chart_index
          OR v_event.expected_workspace_version<>p_expected_version THEN
@@ -93,19 +95,27 @@ BEGIN
       SET fence_counter=v_new_fence,active_event_key=p_event_key,lease_state='PENDING',
           lease_expires_at=v_exp,updated_at=clock_timestamp()
     WHERE workspace_id=p_workspace AND is_test=true;
+    GET DIAGNOSTICS v_changed=ROW_COUNT;
+    IF v_changed<>1 THEN RAISE EXCEPTION 'E818_RESERVE_LEASE_UPDATE_FAILED'; END IF;
     INSERT INTO fwios_chart_internal.drawing_journal(
       event_key,workspace_id,is_test,status,fence_token,expected_workspace_version,
       lease_expires_at,chart_index,agent_id,payload_sha256,incident_reason)
     VALUES(p_event_key,p_workspace,true,'PENDING',v_new_fence,p_expected_version,
            v_exp,p_chart_index,'TEST_E818_NO_PROVIDER_CALL',p_payload_sha256,'TEST_ONLY_NO_OPENMARKET');
+    GET DIAGNOSTICS v_changed=ROW_COUNT;
+    IF v_changed<>1 THEN RAISE EXCEPTION 'E818_RESERVE_JOURNAL_INSERT_FAILED'; END IF;
     RETURN jsonb_build_object('status','RESERVED_TEST_ONLY','fence',v_new_fence,
              'backend_pid',pg_backend_pid(),'lock_acquired_at',clock_timestamp(),
              'event_key',p_event_key);
  END IF;
 
- -- All transition operations require the same exact fenced workspace claim.
+ -- No dispatch, unknown or commit without a durable existing journal record.
+ IF NOT v_event_found THEN
+   RETURN jsonb_build_object('status','BLOCKED','reason','JOURNAL_ROW_MISSING');
+ END IF;
+ -- All transitions require the exact fenced workspace claim.
  IF p_fence IS NULL OR p_fence<1 OR v_lease.fence_counter<>p_fence
-    OR v_lease.active_event_key<>p_event_key OR NOT FOUND THEN
+    OR v_lease.active_event_key<>p_event_key THEN
     RETURN jsonb_build_object('status','BLOCKED','reason','STALE_FENCE_OR_EVENT');
  END IF;
  IF v_event.workspace_id<>p_workspace OR v_event.is_test<>true
@@ -123,9 +133,13 @@ BEGIN
       SET status='ADD_DISPATCHED',dispatched_at=clock_timestamp(),
           updated_at=clock_timestamp(),incident_reason='TEST_DISPATCH_NO_PROVIDER_CALL'
     WHERE event_key=p_event_key AND is_test=true AND status='PENDING' AND fence_token=p_fence;
+    GET DIAGNOSTICS v_changed=ROW_COUNT;
+    IF v_changed<>1 THEN RAISE EXCEPTION 'E818_DISPATCH_JOURNAL_UPDATE_FAILED'; END IF;
     UPDATE fwios_chart_internal.workspace_lease
       SET lease_state='ADD_DISPATCHED',updated_at=clock_timestamp()
     WHERE workspace_id=p_workspace AND is_test=true AND fence_counter=p_fence;
+    GET DIAGNOSTICS v_changed=ROW_COUNT;
+    IF v_changed<>1 THEN RAISE EXCEPTION 'E818_DISPATCH_LEASE_UPDATE_FAILED'; END IF;
     RETURN jsonb_build_object('status','DISPATCH_RECORDED_TEST_ONLY','fence',p_fence);
  ELSIF p_action='UNKNOWN' THEN
     IF v_lease.lease_state<>'ADD_DISPATCHED' OR v_event.status<>'ADD_DISPATCHED'
@@ -136,9 +150,13 @@ BEGIN
       SET status='UNKNOWN',updated_at=clock_timestamp(),
           incident_reason='TEST_ONLY_SIMULATED_TIMEOUT_NO_PROVIDER_CALL'
     WHERE event_key=p_event_key AND is_test=true AND status='ADD_DISPATCHED' AND fence_token=p_fence;
+    GET DIAGNOSTICS v_changed=ROW_COUNT;
+    IF v_changed<>1 THEN RAISE EXCEPTION 'E818_TRANSITION_JOURNAL_UPDATE_FAILED'; END IF;
     UPDATE fwios_chart_internal.workspace_lease
       SET lease_state='UNKNOWN',updated_at=clock_timestamp()
     WHERE workspace_id=p_workspace AND is_test=true AND fence_counter=p_fence;
+    GET DIAGNOSTICS v_changed=ROW_COUNT;
+    IF v_changed<>1 THEN RAISE EXCEPTION 'E818_UNKNOWN_LEASE_UPDATE_FAILED'; END IF;
     RETURN jsonb_build_object('status','UNKNOWN_QUARANTINED_TEST_ONLY','fence',p_fence);
  ELSIF p_action='COMMIT' THEN
     -- Only a synthetic marker/ID is accepted, never a claimed real chart receipt.
@@ -157,9 +175,13 @@ BEGIN
           confirmed_workspace_version=p_confirmed_version,updated_at=clock_timestamp(),
           incident_reason='SIMULATED_ONLY_NOT_PROVIDER_VERIFIED'
     WHERE event_key=p_event_key AND is_test=true AND status='ADD_DISPATCHED' AND fence_token=p_fence;
+    GET DIAGNOSTICS v_changed=ROW_COUNT;
+    IF v_changed<>1 THEN RAISE EXCEPTION 'E818_TRANSITION_JOURNAL_UPDATE_FAILED'; END IF;
     UPDATE fwios_chart_internal.workspace_lease
       SET lease_state='IDLE',active_event_key=NULL,lease_expires_at=NULL,updated_at=clock_timestamp()
     WHERE workspace_id=p_workspace AND is_test=true AND fence_counter=p_fence;
+    GET DIAGNOSTICS v_changed=ROW_COUNT;
+    IF v_changed<>1 THEN RAISE EXCEPTION 'E818_COMMIT_LEASE_UPDATE_FAILED'; END IF;
     RETURN jsonb_build_object('status','SIMULATED_COMMIT_ONLY','fence',p_fence,
              'provider_receipt_verified',false,'drawing_id',p_synthetic_drawing_id);
  END IF;
