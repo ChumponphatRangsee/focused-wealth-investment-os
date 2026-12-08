@@ -88,7 +88,7 @@ class McpReadOnlyTransport{
   return session;
  }
  async listTools(token:string,session:{protocolVersion:string,sessionId?:string}){
-  return discoverBoundedToolNames(async(cursor)=>{
+  return discoverBoundedToolNames(async(cursor:string|undefined)=>{
    const r=await this.rpc(token,'tools/list',cursor?{cursor}:{},session);
    return r.data;
   });
