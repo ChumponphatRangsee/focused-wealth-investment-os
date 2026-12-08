@@ -58,6 +58,11 @@ Deno.serve(async(req:Request)=>{
     parsed=JSON.parse(raw);
   }catch{return reply(400,block('INVALID_JSON_BODY'))}
   if(!validBody(parsed))return reply(400,block('LIVE_READONLY_ONCE_ONLY'));
+  // Reject malformed/missing headers before opening any database connection.
+  // New Vault token is exactly 32 secure random bytes encoded as 64 hex chars.
+  const provided=req.headers.get('x-fwios-e820-runner-token')||'';
+  if(!/^[0-9a-f]{64}$/.test(provided))
+    return reply(403,block('RUNNER_SERVICE_AUTH_REQUIRED'));
   if(!db)return reply(503,block('DATABASE_VAULT_UNAVAILABLE'));
 
   // Read the one dedicated strong token via existing Supabase Vault.
@@ -71,7 +76,6 @@ Deno.serve(async(req:Request)=>{
     expected=typeof rows?.[0]?.decrypted_secret==='string'?
       rows[0].decrypted_secret:null;
   }catch{return reply(503,block('RUNNER_VAULT_READ_FAILED'))}
-  const provided=req.headers.get('x-fwios-e820-runner-token')||'';
   if(!timingSafeEqual(provided,expected))
     return reply(403,block('RUNNER_SERVICE_AUTH_REQUIRED'));
 
