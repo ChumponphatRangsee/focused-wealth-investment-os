@@ -122,6 +122,7 @@ export function createPinnedSidecarSource({
 // validator and OpenMarket Cloud show/list port. No chart tab is needed:
 // the Sidecar sources Bybit and the MCP port reads saved workspace state.
 // No release object or writer port can ever be forwarded by this wrapper.
+/** @param {{sourceJwt?:string,probeToken?:string,requestFetch?:typeof fetch,chartReadOnly?:{workspaceId:string,show:Function,list:Function},clock?:()=>number}} [options] */
 export async function runLiveFirstReadOnly({
   sourceJwt,probeToken,requestFetch=fetch,chartReadOnly,clock=Date.now
 }={}){
