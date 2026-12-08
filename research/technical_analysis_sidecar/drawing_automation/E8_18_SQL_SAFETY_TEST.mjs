@@ -46,3 +46,15 @@ test('E8.18 no provider, trading, Edge, Cron or price writes',()=>{
  assert.doesNotMatch(clean,/UPDATE\s+fwios\./i);
  assert.doesNotMatch(clean,/INSERT\s+INTO\s+fwios\./i);
 });
+
+test('E8.18 fail-closed missing journal and exact one-row transitions',()=>{
+ assert.match(src,/v_event_found:=FOUND;/);
+ assert.match(src,/IF NOT v_event_found THEN/);
+ assert.match(src,/JOURNAL_ROW_MISSING/);
+ const guards=(src.match(/GET DIAGNOSTICS v_changed=ROW_COUNT/g)||[]).length;
+ assert.equal(guards,8);
+ for(const phase of ['RESERVE_LEASE','RESERVE_JOURNAL','DISPATCH_JOURNAL','DISPATCH_LEASE',
+ 'TRANSITION_JOURNAL','UNKNOWN_LEASE','COMMIT_LEASE']){
+   assert.ok(src.includes('E818_'+phase+'_UPDATE_FAILED') || src.includes('E818_'+phase+'_INSERT_FAILED'));
+ }
+});
