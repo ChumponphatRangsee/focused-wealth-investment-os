@@ -1,0 +1,20 @@
+name: FWIOS E8.18 Private Atomic API Static Guardrails
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/drawing_automation/E8_18_PROD_TEST_ONLY_ATOMIC_API.sql'
+      - 'research/technical_analysis_sidecar/drawing_automation/E8_18_SQL_SAFETY_TEST.mjs'
+      - '.github/workflows/fwios-e818-private-atomic-guard.yml'
+permissions:
+  contents: read
+jobs:
+  static-sql-guards-no-network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check research/technical_analysis_sidecar/drawing_automation/E8_18_SQL_SAFETY_TEST.mjs
+      - run: node --test research/technical_analysis_sidecar/drawing_automation/E8_18_SQL_SAFETY_TEST.mjs
