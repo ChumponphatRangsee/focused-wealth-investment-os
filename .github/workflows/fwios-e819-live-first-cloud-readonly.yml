@@ -1,0 +1,35 @@
+name: FWIOS E8.19 Live-First Cloud Reader (no network in CI)
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/drawing_automation/live_source_reader.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/live_source_reader_test.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/cloud_chart_reader.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/cloud_chart_reader_test.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/live_preview_index.ts'
+      - '.github/workflows/fwios-e819-live-first-cloud-readonly.yml'
+permissions:
+  contents: read
+jobs:
+  live-first-no-network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Cloud entrypoint Deno typecheck (NO deployment or HTTP)
+        run: deno check research/technical_analysis_sidecar/drawing_automation/live_preview_index.ts
+      - name: Source and Cloud MCP adapter syntax checks
+        run: |
+          node --check research/technical_analysis_sidecar/drawing_automation/live_source_reader.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/cloud_chart_reader.mjs
+      - name: Read-only source and Cloud MCP regression
+        run: |
+          node --test research/technical_analysis_sidecar/drawing_automation/live_source_reader_test.mjs research/technical_analysis_sidecar/drawing_automation/cloud_chart_reader_test.mjs
