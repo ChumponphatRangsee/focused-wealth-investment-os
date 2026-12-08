@@ -7,20 +7,20 @@ import {runLiveFirstReadOnly} from './live_source_reader.mjs';
 import {createCloudChartReadOnly} from './cloud_chart_reader.mjs';
 
 const VERSION='fwios-e819-live-first-readonly-cloud-v1';
-const respond=(httpStatus:number,result:Record<string,unknown>)=>
- new Response(JSON.stringify({
+const respond=(httpStatus:number,result:Record<string,unknown>)=>{
+ const safe:Record<string,unknown>={...result};
+ // Reassert every invariant regardless of upstream data.
+ Object.assign(safe,{
    version:VERSION,auto_trade:false,portfolio_mutation:false,
    chart_mutation:false,writer_enabled:false,automatic_drawing:false,
    automatic_retry:false,cron_enabled:false,shadow_automation:'OFF',
-   capital_lineage_production_activation:'BLOCKED',
-   ...result, // runLiveFirstReadOnly is also strictly writer-disabled
-   // Reassert invariants after untrusted result spread.
-   auto_trade:false,portfolio_mutation:false,chart_mutation:false,
-   writer_enabled:false,automatic_drawing:false,cron_enabled:false
- }),{status:httpStatus,headers:{
+   capital_lineage_production_activation:'BLOCKED'
+ });
+ return new Response(JSON.stringify(safe),{status:httpStatus,headers:{
    'content-type':'application/json; charset=utf-8','cache-control':'no-store',
    'x-content-type-options':'nosniff'
  }});
+};
 const deny=(code:number,reason:string)=>respond(code,{status:'BLOCKED',reason});
 const safeEqual=(a:string,b:string)=>{
  if(a.length!==b.length||a.length<24||a.length>4096)return false;
