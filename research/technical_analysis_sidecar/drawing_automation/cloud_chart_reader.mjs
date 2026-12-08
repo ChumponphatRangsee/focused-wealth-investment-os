@@ -42,6 +42,7 @@ function unwrap(raw,contentType,id){
  if(!msg||!isObject(msg.result)||msg.error)codeError('MCP_RESPONSE_INVALID');
  return msg.result;
 }
+/** @param {{token?:string,requestFetch?:typeof fetch}} [options] */
 export function createCloudChartReadOnly({token,requestFetch=fetch}={}){
  if(typeof token!=='string'||token.length<20||token.length>8192||
     typeof requestFetch!=='function')codeError('SERVER_OPENMARKET_TOKEN_UNAVAILABLE');
