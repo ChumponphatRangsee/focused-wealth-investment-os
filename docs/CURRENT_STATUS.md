@@ -1,6 +1,17 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
 
+## 2026-12-08 — E8.15 bounded MCP tool discovery deployed; Cloud Auth NOT VERIFIED
+
+- Operator's **real** Supabase Cloud E8.15 read-only test returned HTTP 503, `status=NOT_VERIFIED`, `reason=CLOUD_MCP_TOOL_DISCOVERY_FAILED_NO_RETRY`, `tool_discovery_error_class=MCP_RESPONSE_TOO_LARGE`. This identifies E8.15's response-size guard at MCP `tools/list`, not an OpenMarket HTTP 503 or invalid token. Operator confirmed resetting `FWIOS_E815_PROBE_ENABLED=false` before this authorized deploy; connector cannot inspect secret values and has not independently certified the flag.
+- User explicitly authorized Merge+Deploy of `PR #183`. GitHub PR **#183** squash merged to `main` at **`74869f574063939a641273f152152a57e07ac896`** after CI **4/4 PASS** and no-network unit tests **33/33 PASS** (22 legacy + 11 bounded discovery tests).
+- Supabase Production function `fwios-e815-openmarket-auth-probe` **v13 → v14 ACTIVE**, `verify_jwt=true`, bundle SHA **`7b40f0489535eaba5ea5d3dcdbdd75067d0eaa56c2d2e4d926a5ee1c5a961e78`**. All 3 deployed source files (`index.ts`, `probe.mjs`, `bounded_discovery.mjs`) independently read back and exactly matched pinned merged main.
+- Changes only E8.15 MCP read-only discovery: `tools/list` capped **2 MiB per page**, streamed byte-size enforcement, `nextCursor` bound **8 pages/250 unique tool names**, complete-list fail-closed semantics. Default general response cap remains **160,000 bytes**. Existing operator gate, default OFF check, `verify_jwt=true` and exact read-only allowlist `chart_show/chart_drawing_list` retained. Does not expose or introspect provider scope.
+- Existing price workers and technical-analysis-sidecar unchanged by this deploy. OpenMarket `Bff6ymmQ` still **v40**, 4h/1d BYBIT_SPOT BTCUSDT panes, 2 original drawings unchanged. No matching OpenMarket/chart-related Cron jobs found by named SQL lookup. No Supabase DB, production portfolio, chart, trade, or automation writes performed.
+- **Next gate:** User-run one authenticated, operator-gated read-only Cloud Probe test with `FWIOS_E815_PROBE_ENABLED=true` **temporarily**; immediately reset flag `false` after. Share sanitized HTTP code, `status`, `reason`, optional `tool_discovery_error_class` and readback counts only. No Token, JWT, shared secret or Authorization headers in chat.
+- **Decision: `CLOUD_AUTH_NOT_VERIFIED` / Writer BLOCKED.** `auto_trade=false`, `portfolio_mutation=false`, automatic drawing OFF, Shadow Automation OFF, Capital Lineage Production Activation BLOCKED.
+
+
 ## 2026-12-08 — E8.15 MCP tools/list safe diagnostics DEPLOYED; Cloud Auth still NOT VERIFIED
 
 - Operator reported a **real** Supabase Cloud Probe failure: `status=NOT_VERIFIED` / `reason=CLOUD_MCP_TOOL_DISCOVERY_FAILED_NO_RETRY`. The old code caught all MCP tools/list failures under one generic reason; vendor HTTP status/root cause was not observable from exposed Supabase logs. This is NOT proof of bad token or of successful chart access. Operator confirmed manually setting `FWIOS_E815_PROBE_ENABLED=false` before this deploy; actual secret value cannot be independently introspected through the connected connector.
