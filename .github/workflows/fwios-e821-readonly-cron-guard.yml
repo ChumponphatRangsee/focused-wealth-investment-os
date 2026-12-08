@@ -1,0 +1,22 @@
+name: FWIOS E8.21 Read-only Post-close Cron Guard (offline only)
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/live_automation/E8_21_PROD_READONLY_4H_CRON.sql'
+      - 'research/technical_analysis_sidecar/live_automation/E8_21_PROD_READONLY_4H_CRON_TEST.mjs'
+      - '.github/workflows/fwios-e821-readonly-cron-guard.yml'
+permissions:
+  contents: read
+jobs:
+  read-only-cron-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check research/technical_analysis_sidecar/live_automation/E8_21_PROD_READONLY_4H_CRON_TEST.mjs
+      - run: node --test research/technical_analysis_sidecar/live_automation/E8_21_PROD_READONLY_4H_CRON_TEST.mjs
