@@ -142,8 +142,12 @@ export async function runE841NativeWriterCandidate({
 }){
  let ports:Awaited<ReturnType<typeof connectReleasedPorts>>|undefined;
  try{
+   if(isMcpV2(release)){
+     if(!fullRelease(release)||typeof verifyBinding!=='function'||!validBindingForRelease(await verifyBinding(chartToken),release))return blocked('MCP_V2_AUTHENTICATED_EVIDENCE_UNAVAILABLE');
+   }
    const pinned=createPinnedSidecarSource({sourceJwt,probeToken});
    const chart=createCloudChartReadOnly({token:chartToken,mcpV2:isMcpV2(release)});
+   if(isMcpV2(release))await chart.observeIdentity();
    // Pin one actual source response within this invocation so that the
    // immutable journal analysis ID cannot silently change between preflight
    // and the existing guarded writer's independent chart recheck.
