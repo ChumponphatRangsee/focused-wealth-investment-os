@@ -125,3 +125,29 @@ test('E8.20 cloud fail close status never authorizes full production',()=>{
  assert.equal(out.writer_enabled,false);
  assert.equal(out.cron_enabled,false);
 });
+
+
+test('E8.35 publishes exact bounded proposal from verified upstream without chart mutation',()=>{
+ const event='4H:H:1796198400000:BREAK';
+ const body={status:'READY_BUT_WRITER_DISABLED',workspace_id:'Bff6ymmQ',workspace_version:40,
+ source_analysis_id:'ta-analysis-sha256-v1:'+'a'.repeat(64),auto_trade:false,portfolio_mutation:false,
+ chart_mutation:false,writer_enabled:false,automatic_drawing:false,cron_enabled:false,
+ proposals:[{idempotency_key:'Bff6ymmQ|BYBIT_SPOT|BTCUSDT|4H|'+event,chartIndex:0,tool:'HorizontalLine',
+ anchors:[{role:'point',time:1796212800000,price:60745.8}],text:'FWIOS BOS 4H '+event,
+ style:{color:'#2EAB64',lineWidth:2,lineStyle:'solid'},secret:'not-published'}]};
+ const out=summarizeUpstream(200,body);
+ assert.equal(out.proposal_details_status,'READY_FOR_OPERATOR_REVIEW');
+ assert.equal(out.proposals[0].anchors[0].price,60745.8);
+ assert.equal(out.chart_mutation,false);
+ assert.equal(JSON.stringify(out).includes('not-published'),false);
+ body.proposals[0].chartIndex=1;
+ assert.equal(summarizeUpstream(200,body).proposal_details_status,'UNAVAILABLE');
+});
+test('E8.35 NOOP output carries an empty actionable list',()=>{
+ const out=summarizeUpstream(200,{status:'NOOP',workspace_id:'Bff6ymmQ',workspace_version:40,
+ source_analysis_id:'ta-analysis-sha256-v1:'+'a'.repeat(64),proposals:[],
+ auto_trade:false,portfolio_mutation:false,chart_mutation:false,writer_enabled:false,
+ automatic_drawing:false,cron_enabled:false});
+ assert.equal(out.proposal_details_status,'NOOP');
+ assert.deepEqual(out.proposals,[]);
+});
