@@ -5,7 +5,7 @@ import {fixtures,NOW} from './plan_test.mjs';
 const clock=()=>NOW;
 const clone=x=>structuredClone(x);
 function setup(){
- const f=fixtures(),counts={source:0,show:0,list:0,add:0,claim:0,commit:0,unknown:0};
+ const f=fixtures(),counts={source:0,show:0,list:0,add:0,claim:0,dispatch:0,commit:0,unknown:0};
  const body={
   version:'fwios-e81-sidecar-v6-bridge-v1',mode:'MANUAL_READ_ONLY_STRUCTURE_CANDIDATE',
   status:'READY_FOR_MANUAL_READ_ONLY_REVIEW',asset:'BTC',provider:'bybit',
@@ -46,6 +46,7 @@ function setup(){
   async reserve({key}){counts.claim++;if(claimed.has(key))return {acquired:false,status:'COMMITTED'};
    claimed.add(key);return {acquired:true,fenceToken:'fence:abcdefghijklmnop',
     leaseUntilMs:NOW+120000};},
+  async markDispatched({fenceToken}){counts.dispatch++;return {ok:true,status:'DISPATCHED',fenceToken};},
   async markUnknown(){counts.unknown++;return {ok:true};},
   async markAborted(){return {ok:true};},
   async markCommitted(){counts.commit++;return {ok:true};}
@@ -53,7 +54,10 @@ function setup(){
  const release={
   writer_enabled:true,user_chart_write_approval:true,release_gate_passed:true,
   scope:'FWIOS_BTC_BOS_CHOCH_ADD_ONLY',workspace_id:'Bff6ymmQ',
-  concurrency_verified:true,recovery_verified:true
+  concurrency_verified:true,recovery_verified:true,
+  provider_scope_binding_verified:true,cloud_agent_identity_verified:true,
+  trade_scope_excluded_verified:true,durable_dispatch_barrier_verified:true,
+  single_writer_release_approved:true
  };
  return {f,body,source,chart,journal,release,counts};
 }
