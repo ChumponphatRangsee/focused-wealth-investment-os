@@ -11,8 +11,11 @@ DIME_SCREENSHOT_TRANSACTION_WORKFLOW_Update_11-20-2026.md or main contracts.
   Dime executions, with its independent validation/deduplication/accounting
   readback gates. This reporting operation never posts a trade.
 - Production workbook ID 1MUZD_nevvmH3yx972Ep6o8pCRmsdd_IgzSzjD6TPCjw:
-  read-only for this supplement. Transactions A:V is authoritative; W:Z
-  does not exist in Production yet. Do not rewrite H/K/L to normalize.
+  Transactions A:V remains authoritative. A separately user-approved, one-time
+  reporting-only release on 2026-12-09 installed W:Z for rows 5–204 and neutral
+  H/I number formats. No canonical input/formula values changed. This runbook
+  remains READ-ONLY for future reporting; no ongoing W/Y write authorization.
+  Do not rewrite H/K/L to normalize.
 - Existing COPY ID 12swnGpGEeGjU7lhoBaDqY9ZRiNoUH8Kg_3iH7ZNz59g has W:Z
   formulas for rows 5–204. Do not write fixtures again merely to compute a
   report. COPY write tests require explicitly approved scope and safe readback.
@@ -44,10 +47,10 @@ DIME_SCREENSHOT_TRANSACTION_WORKFLOW_Update_11-20-2026.md or main contracts.
    status. Explicitly label reporting as READ_ONLY, not written. The real
    trade's broker timestamp and cash origin remain independently unverified
    unless separate evidence is available. Do not claim FWIOS sync without proof.
-6. No automatic post-trade write of W/Y or change of Production schema.
-   If later authorized, define a separate narrow Production release covering
-   format/schema, formulas, frozen provenance, backup, write/readback and
-   handling unknown ACKs; keep Shadow writes blocked.
+6. No automatic post-trade write of W/Y or further Production schema change.
+   Future reference persistence needs separately scoped authorization, fresh
+   destination/preimage checks, source evidence, backup and write/readback.
+   Unknown ACK: stop and inspect; never retry blindly. Keep Shadow writes blocked.
 
 ## Verified on-demand evidence (2026-12-09)
 - Production: 32 unique Source IDs in A4:V36; 22 USD, 9 USDT, 1 THB;
@@ -65,3 +68,41 @@ DIME_SCREENSHOT_TRANSACTION_WORKFLOW_Update_11-20-2026.md or main contracts.
 - auto_trade=false; portfolio_mutation=false; Shadow Automation OFF;
   Capital Lineage Production Activation BLOCKED. Runtime-authenticated
   Python E2E remains unverified but is not necessary for this read-only mode.
+
+## One-time Production reporting release receipt (2026-12-09)
+
+User explicitly approved Production Sheet Release after the on-demand decision.
+This is NOT a Capital Lineage activation, a new trade posting, a price-worker
+change, a Python-runtime release, or authorization for future background writes.
+
+- Production identity verified; owner plus one service-account writer
+  (investment-portfolio-tracker). Current main price sync source and live
+  deployed price-sheet-sync-v1 v24 write only _Market_Data, not Transactions.
+  Manual bounded release used scope separation, fresh target preimages and
+  unchanged modified-time checks. No server-side CAS or general concurrency
+  guarantee is claimed; simultaneous owner edits remain a residual risk.
+- Owner-only private backup created before write:
+  1Chm8fAs2JifWlndpmWXe8MxVFqCaA_1zzmaUWNbRUH8 (BACKUP ONLY, NOT CANONICAL).
+  Typed user-entered parity verified for nine bounded regions, including
+  Transactions A4:V204, blank W1:Z1000, A205:A1000, Holdings, Dashboard,
+  Checks, Performance and both lineage sheets.
+- Existing W:Z blank, 32 unique Source IDs, all Data Checks OK. Verified
+  200/200 COPY formula pairs against release formulas. One 18-request
+  Sheets batch acknowledged all 18 replies. W:Z only for new reporting
+  fields/formulas/provenance; H/I number formats only. No A:V values changed.
+- Readback: 200 formula pairs, 22 USD_NATIVE, 9 FX_PENDING, 1 FX_REFERENCE_READY.
+  SRC-0032 W=34.055, X=45166.802184029235, Y frozen Frankfurter observation
+  2e8ec132-8533-49a5-b8b7-6309194a5928, Z=FX_REFERENCE_READY.
+  Timestamp from ledger screenshot note, not independently authenticated
+  broker execution; rate is historical reporting reference, not broker FX.
+- Exact typed parity on seven protected bounded regions after write:
+  Transactions A4:V204, Holdings, Dashboard, Checks, Performance, both lineage
+  sheets. Canonical computed A:V, Holdings and Dashboard values unchanged.
+  BTC Best qty 0.00750059, cost basis THB 15006.711013056;
+  SRC-0032 cost THB 4484. Both Overall Operational and Shadow checks OK.
+- No full Production recovery drill, server CAS, direct Python E2E, or visual
+  browser inspection certified. COPY Dashboard remains BLOCKED. Prior
+  Production recovery waiver SKIPPED_BY_USER_NOT_VERIFIED remains unchanged.
+- Decision: PRODUCTION_REPORTING_RELEASE_VERIFIED, future automatic reference
+  writes NOT ACTIVATED, auto_trade=false, portfolio_mutation=false,
+  Shadow Automation OFF, Capital Lineage Production Activation BLOCKED.
