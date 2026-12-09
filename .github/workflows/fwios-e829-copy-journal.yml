@@ -1,4 +1,4 @@
-name: FWIOS E8.29-E8.30 COPY-only journal restart and Writer integration
+name: FWIOS E8.32 COPY-only journal preflight and Writer integration
 on:
   pull_request:
     paths:
@@ -9,6 +9,8 @@ on:
       - 'research/technical_analysis_sidecar/drawing_automation/e830_writer_journal_integration_test.mjs'
       - 'research/technical_analysis_sidecar/drawing_automation/writer.mjs'
       - 'research/technical_analysis_sidecar/drawing_automation/plan.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/full_loop.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/full_loop_test.mjs'
       - '.github/workflows/fwios-e829-copy-journal.yml'
 permissions:
   contents: read
@@ -64,5 +66,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.16.0'
-      - name: E8.30 actual Writer candidate plus real committed DB and synthetic provider
+      - name: E8.32 actual Writer candidate plus real committed DB and synthetic provider
         run: node --test research/technical_analysis_sidecar/drawing_automation/e830_writer_journal_integration_test.mjs
