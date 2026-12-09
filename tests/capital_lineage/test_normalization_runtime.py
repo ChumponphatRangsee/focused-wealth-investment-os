@@ -1,4 +1,7 @@
 import unittest
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from capital_lineage.normalization_journal import LocalCopyJournal
 from copy import deepcopy
 from datetime import datetime, date, timezone
 from decimal import Decimal
@@ -57,9 +60,15 @@ class FakePort:
 
 
 class RuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name)/"copy.sqlite3"
+        self.journal = LocalCopyJournal(self.path, initialize=True)
+
     def run_plan(self, port, **kwargs):
         args = dict(source_id="SRC-0032", executed_at=TIME,
-                    timestamp_evidence="fixture", fx_lookup=lambda _: PROOF, apply=True)
+                    timestamp_evidence="fixture", fx_lookup=lambda _: PROOF, apply=True, journal=self.journal)
         args.update(kwargs)
         return run_copy_normalization(port, **args)
 
@@ -84,10 +93,22 @@ class RuntimeTests(unittest.TestCase):
         for mode in ("fail_before","partial","lost_ack","corrupt","readback_failure"):
             with self.subTest(mode=mode):
                 p = FakePort(mode)
-                r = self.run_plan(p)
+                path = Path(self.tmp.name)/(mode+".sqlite3")
+                journal = LocalCopyJournal(path, initialize=True)
+                r = self.run_plan(p, journal=journal)
                 self.assertEqual(r.status, "WRITE_OUTCOME_UNKNOWN")
                 self.assertEqual(p.writes, 1)
                 self.assertFalse(r.production_write_allowed)
+                reopened = LocalCopyJournal(path)
+                self.assertIsNotNone(reopened.pending())
+                blocked = self.run_plan(p, journal=reopened)
+                self.assertEqual(blocked.reason, "UNRESOLVED_DISPATCH_HOLD")
+                self.assertEqual(p.writes, 1)
+
+    def test_missing_journal_blocks_apply(self):
+        p = FakePort()
+        self.assertEqual(self.run_plan(p, journal=None).reason, "DURABLE_LOCAL_JOURNAL_REQUIRED")
+        self.assertEqual(p.writes, 0)
 
     def test_formula_tamper(self):
         p = FakePort()
