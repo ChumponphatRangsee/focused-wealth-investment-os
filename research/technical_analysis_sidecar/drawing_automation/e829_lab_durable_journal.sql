@@ -160,4 +160,21 @@ BEGIN
  RETURN jsonb_build_object('status',out_status,'event_key',k,'hash',h,'fence',fence::text,'lab_only',true);
 END $$;
 REVOKE ALL ON FUNCTION e829_lab.transition(text,text,text,bigint,bigint,jsonb), e829_lab.immutable_intent() FROM PUBLIC,anon,authenticated,service_role;
+-- E8.32 COPY-only read status, single consistent SQL snapshot.
+CREATE FUNCTION e829_lab.read_status() RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog AS $read$
+ SELECT CASE WHEN current_database()<>'e829_lab_ci' OR current_user<>'postgres'
+   THEN jsonb_build_object('status','UNVERIFIED')
+   ELSE COALESCE((
+     SELECT jsonb_build_object('workspace_id','Bff6ymmQ',
+       'status',CASE WHEN l.lease_state='IDLE' AND l.active_event_key IS NULL
+         AND j.n=0 THEN 'CLEAR' ELSE 'REVIEW_REQUIRED' END,
+       'unresolved_count',j.n,'lease_state',l.lease_state,'active_event_key',l.active_event_key)
+     FROM e829_lab.workspace_lease l CROSS JOIN (
+       SELECT count(*) AS n FROM e829_lab.drawing_journal
+       WHERE workspace_id='Bff6ymmQ' AND status IN ('PENDING','ADD_DISPATCHED','UNKNOWN','CONFLICT')
+     ) j WHERE l.workspace_id='Bff6ymmQ' AND l.is_test=false
+   ),jsonb_build_object('status','UNVERIFIED')) END;
+$read$;
+REVOKE ALL ON FUNCTION e829_lab.read_status() FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;
