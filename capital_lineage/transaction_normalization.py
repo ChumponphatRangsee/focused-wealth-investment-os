@@ -6,13 +6,13 @@ supply an independently authenticated/read-only FX lookup port. This module
 cannot authenticate either source. It never posts trades, changes native FX,
 allocates funding, or authorizes production writes.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 from uuid import UUID
 
-from capital_lineage.copy_only_e2e import TRANSACTION_HEADERS, _date
+from capital_lineage.copy_only_e2e import TRANSACTION_HEADERS, CopySheetTables, _date
 
 COPY_ID = "12swnGpGEeGjU7lhoBaDqY9ZRiNoUH8Kg_3iH7ZNz59g"
 PROD_ID = "1MUZD_nevvmH3yx972Ep6o8pCRmsdd_IgzSzjD6TPCjw"
@@ -156,3 +156,39 @@ def prepare_normalization(*, spreadsheet_id, workbook_title, matrix, source_id,
         return Preview("STOP_FOR_REVIEW", type(exc).__name__ + ":" + str(exc)[:100])
     except Exception:
         return Preview("STOP_FOR_REVIEW", "REFERENCE_PORT_FAILURE")
+
+
+def prepare_dime_with_normalization(*, spreadsheet_id, workbook_title, tables,
+                                    image_bytes, image_mime, source_id, account,
+                                    broker_account_id, executed_at=None,
+                                    timestamp_evidence=None, fx_lookup=None,
+                                    image_reader=None, trusted_broker=None):
+    """Compose reporting and the EXISTING independently gated Dime shadow preview.
+
+    Extended tables are supplied by a caller after canonical posting/readback.
+    Only A:V are projected into the old parser. Reference FX is never supplied
+    to the shadow funding engine as execution FX. An absent reporting FX does
+    not disable independent shadow validation; no shadow writes occur here.
+    This is an injected-port COPY preview, not a deployed automatic intake.
+    """
+    from capital_lineage.dime_screenshot_intake import prepare_dime_image_copy_preview
+    if spreadsheet_id != COPY_ID or not isinstance(workbook_title, str) or not workbook_title.startswith("Capital Lineage COPY-ONLY") or not isinstance(tables, CopySheetTables):
+        return Preview("STOP_FOR_REVIEW", "COPY_IDENTITY_OR_TABLES_INVALID"), None
+    try:
+        canonical, _ = split_rows(tables.transactions)
+    except ValueError as exc:
+        return Preview("STOP_FOR_REVIEW", str(exc)), None
+    normalization = prepare_normalization(
+        spreadsheet_id=spreadsheet_id, workbook_title=workbook_title,
+        matrix=tables.transactions, source_id=source_id,
+        executed_at=executed_at, timestamp_evidence=timestamp_evidence,
+        fx_lookup=fx_lookup,
+    )
+    if normalization.status == "CANONICAL_POSTING_REQUIRED":
+        return normalization, None
+    shadow = prepare_dime_image_copy_preview(
+        replace(tables, transactions=canonical), image_bytes, image_mime,
+        source_id=source_id, account=account, broker_account_id=broker_account_id,
+        image_reader=image_reader, trusted_broker=trusted_broker,
+    )
+    return normalization, shadow
