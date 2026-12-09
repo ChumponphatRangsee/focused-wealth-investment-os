@@ -184,3 +184,25 @@ test('E8.13 cannot escalate to mcp:trade for chart writer even if caller asks',a
  assert.equal(r.reason,'VERIFIED_CLOUD_CHART_OAUTH_NOT_AVAILABLE');
  assert.equal(e.counts.add,0);
 });
+
+test('E8.23 full loop must not claim writer enabled when provider scope is unverified',async()=>{
+ const e=setup();
+ e.release.provider_scope_binding_verified=false;
+ const r=await run(e);
+ assert.equal(r.status,'BLOCKED');
+ assert.equal(r.reason,'E823_PROVIDER_CHART_ONLY_IDENTITY_NOT_ATTESTED');
+ assert.equal(r.writer_enabled,false);
+ assert.equal(r.chart_mutation,false);
+ assert.equal(e.counts.claim,0);assert.equal(e.counts.dispatch,0);
+ assert.equal(e.counts.add,0);
+});
+test('E8.23 full loop quarantines missing durable dispatch ack before sending chart ADD',async()=>{
+ const e=setup();
+ e.journal.markDispatched=async()=>({ok:false,status:'PENDING'});
+ const r=await run(e);
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.writer_enabled,false);
+ assert.equal(r.chart_mutation,false);
+ assert.equal(e.counts.add,0);
+ assert.equal(e.counts.unknown,1);
+});
