@@ -53,15 +53,14 @@ async function boundedJson(response:Response):Promise<Record<string,unknown>>{
   return parsed as Record<string,unknown>;
 }
 type RuntimeConfig={
-  verifyBinding:VerifyBinding;
+  verifyBinding?:VerifyBinding;
   release:Readonly<Record<string,unknown>>;
-  engineSha:string;
+  engineSha?:string;
 };
 // Only trusted deployment code can register this handler. Never construct
 // config from a request or from an unverified token payload.
 export function serveE841MvpRunner(config:RuntimeConfig){
- if(typeof config?.verifyBinding!=='function'||!/^[0-9a-f]{40}$/.test(config?.engineSha??''))
-   throw Error('REVIEWED_MVP_CONFIG_UNAVAILABLE');
+ if(!config||typeof config.release!=='object')throw Error('REVIEWED_MVP_CONFIG_UNAVAILABLE');
  const trustedRelease=Object.freeze({...config.release});
  const verifyBinding=config.verifyBinding,engineSha=config.engineSha;
  Deno.serve(async(req:Request)=>{
@@ -132,6 +131,8 @@ export function serveE841MvpRunner(config:RuntimeConfig){
   if(fullLoop){
     if(Deno.env.get('FWIOS_E841_MVP_ENABLED')!=='true')
       return reply(503,block('MVP_AUTOMATIC_DRAWING_DISABLED'));
+    if(typeof verifyBinding!=='function'||typeof engineSha!=='string'||!/^[0-9a-f]{40}$/.test(engineSha)||trustedRelease.release_gate_passed!==true)
+      return reply(503,block('REVIEWED_MVP_CONFIG_UNAVAILABLE'));
     const chartToken=Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'';
     const probeToken=Deno.env.get('FWIOS_TA_PROBE_TOKEN')||'';
     if(chartToken.length<20||chartToken.length>8192||probeToken.length<32||probeToken.length>4096)
