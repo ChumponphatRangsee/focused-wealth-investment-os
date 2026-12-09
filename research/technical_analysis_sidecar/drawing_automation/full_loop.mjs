@@ -38,6 +38,7 @@ const framesSame=(outer,inner)=>{
  * existing bounded writer be invoked; the original writer performs separate
  * OAuth, durable fencing, release and post-write checks.
  */
+/** @param {{source?:any,chart?:any,journal?:any,release?:Record<string,unknown>,clock?:()=>number}} [options] */
 export async function runFullLoopCandidate({
  source,chart,journal,release,clock=Date.now
 }={}){
