@@ -29,7 +29,7 @@ def key(tag="H"):
 def intent(tag="H",price=60001):
     return {"event_key":key(tag),"agent_id":AGENT,"chartIndex":0,
             "tool":"HorizontalLine","text":f"FWIOS BOS 4H 4H:{tag}:{T}:BREAK",
-            "anchors":[{"time":T,"price":price}],"style":{"color":"#4089cd"},
+            "anchors":[{"role":"point","time":T+14400000,"price":price}],"style":{"color":"#4089cd"},
             "engine_sha":"a"*40,"analysis_id":"ta-analysis-sha256-v1:"+"b"*64,
             "closed_at_ms":T+14400000}
 
