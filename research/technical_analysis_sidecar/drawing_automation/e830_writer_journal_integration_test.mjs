@@ -19,11 +19,12 @@ function db(req){
  return JSON.parse(p.stdout);
 }
 const hash=raw=>createHash('sha256').update(raw,'utf8').digest('hex');
-function environment(mode='normal'){
+function environment(mode='normal',panes='4H'){
  db({op:'RESET'});
  const x=fixtures();
  // Single genuine-shaped fixture event only; other pane has no new break.
- x.preview.frames[1].latest_confirmed_breaks=[];
+ if(panes==='4H')x.preview.frames[1].latest_confirmed_breaks=[];
+ if(panes==='1D')x.preview.frames[0].latest_confirmed_breaks=[];
  const before=structuredClone(x);
  let n=0,reads=0,ctx;
  const client={
@@ -39,14 +40,14 @@ function environment(mode='normal'){
   async list(){return structuredClone(x.drawingList);},
   async add(a){
    n++;
-   assert.equal(n,1,'no second simulated ADD');
-   const row=db({op:'STATE'}).rows[0];
+   assert.ok(n<=2,'maximum two distinct fixture events');
+   const row=db({op:'STATE'}).rows.find(r=>r.key===ctx.key);
    assert.equal(row.status,'ADD_DISPATCHED','dispatch must already be committed on another connection');
    assert.equal(row.hash,ctx.hash);
    assert.deepEqual(JSON.parse(row.raw).anchors,a.anchors);
    assert.equal(JSON.parse(row.raw).text,a.text);
    assert.deepEqual(JSON.parse(row.raw).style,a.style);
-   const drawingId='lab_only_abcdefgh';
+   const drawingId='lab_only_'+String(n).padStart(8,'0');
    x.workspace.version++;
    x.workspace.drawings.push({drawingId,chartIndex:a.chartIndex,tool:a.tool});
    x.drawingList.marks.push({drawingId,chartIndex:a.chartIndex,tool:a.tool,
@@ -67,6 +68,11 @@ function environment(mode='normal'){
  // real writer code without weakening its production gate.
  const journal={kind:'PRODUCTION_ATOMIC_FENCED_DRAWING_JOURNAL',durable:true,
   atomicUniqueClaim:true,fenceEnforcedByWriter:true,
+  async readStatus({scope}){
+   assert.equal(scope,W);
+   if(mode==='journal_unavailable')throw Error('simulated journal read failure');
+   return db({op:'READ_STATUS'});
+  },
   async reserve({key,scope,expectedWorkspaceVersion,action}){
    assert.equal(scope,W);
    const tf=key.split('|')[3];
@@ -167,4 +173,62 @@ test('E830 G1 absent: actual writer rejects before journal or provider ADD',asyn
  const e=environment();e.release.provider_scope_binding_verified=false;
  const r=await e.run();assert.equal(r.reason,'E823_PROVIDER_CHART_ONLY_IDENTITY_NOT_ATTESTED');
  assert.deepEqual(e.state(),[]);assert.equal(e.count(),0);
+});
+
+test('E832 visible matching line plus UNKNOWN blocks NOOP without another ADD',async()=>{
+ const e=environment('timeout');assert.equal((await e.run()).status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(e.x.drawingList.marks.length,3);
+ const r=await e.run();assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(r.journal_review_required,true);
+ assert.equal(e.state()[0].status,'UNKNOWN');assert.equal(e.count(),1);
+});
+test('E832 no new signal plus unresolved PENDING blocks ordinary NOOP',async()=>{
+ const e=environment('hold');assert.equal((await e.run()).status,'STOP_FOR_REVIEW');
+ e.x.preview.frames.forEach(f=>f.latest_confirmed_breaks=[]);
+ const r=await e.run();assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(r.journal_review_required,true);
+ assert.equal(e.state()[0].status,'PENDING');assert.equal(e.count(),0);
+});
+test('E832 journal unavailable or malformed cannot return NOOP or ADD',async()=>{
+ for(const noSignal of [false,true]){
+  const e=environment('journal_unavailable');
+  if(noSignal)e.x.preview.frames.forEach(f=>f.latest_confirmed_breaks=[]);
+  let r=await e.run();assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(r.journal_review_required,true);
+  e.journal.readStatus=async()=>({workspace_id:W,status:'CLEAR',unresolved_count:1,lease_state:'IDLE',active_event_key:null});
+  r=await e.run();assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(e.count(),0);assert.deepEqual(e.state(),[]);
+ }
+});
+test('E832 second read detects changed journal before returning NOOP',async()=>{
+ const e=environment();e.x.preview.frames.forEach(f=>f.latest_confirmed_breaks=[]);
+ const original=e.journal.readStatus;let n=0;
+ e.journal.readStatus=async args=>++n===1?original(args):{workspace_id:W,status:'REVIEW_REQUIRED',unresolved_count:1,lease_state:'UNKNOWN',active_event_key:'test'};
+ const r=await e.run();assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(n,2);assert.equal(e.count(),0);
+});
+test('E832 actual 1D journal commit and exact anchor readback',async()=>{
+ const e=environment('normal','1D');const r=await e.run();assert.equal(r.status,'RECORDED_AND_VERIFIED',r.reason);
+ const [row]=e.state();assert.equal(JSON.parse(row.raw).chartIndex,1);assert.equal(row.status,'COMMITTED');
+ assert.equal((await e.run()).status,'NOOP');assert.equal(e.count(),1);
+});
+test('E832 both eligible panes: one ADD per invocation and two distinct durable events',async()=>{
+ const e=environment('normal','both');
+ assert.equal((await e.run()).status,'RECORDED_AND_VERIFIED');assert.equal(e.count(),1);assert.equal(e.state().length,1);
+ assert.equal((await e.run()).status,'RECORDED_AND_VERIFIED');assert.equal(e.count(),2);
+ const rows=e.state();assert.equal(rows.length,2);assert.deepEqual(rows.map(r=>JSON.parse(r.raw).chartIndex).sort(),[0,1]);
+ assert.ok(rows.every(r=>r.status==='COMMITTED'));assert.equal((await e.run()).status,'NOOP');assert.equal(e.count(),2);
+});
+test('E832 UNKNOWN in first pane blocks eligible second pane',async()=>{
+ const e=environment('timeout','both');
+ assert.equal((await e.run()).status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ const r=await e.run();assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(r.journal_review_required,true);
+ assert.equal(e.count(),1);assert.equal(e.state().length,1);
+});
+test('E832 committed event missing from changed-version chart cannot be replayed',async()=>{
+ const e=environment();assert.equal((await e.run()).status,'RECORDED_AND_VERIFIED');
+ const newer=e.x.workspace.version+1;e.x.workspace=structuredClone(e.before.workspace);e.x.workspace.version=newer;
+ e.x.drawingList=structuredClone(e.before.drawingList);
+ const r=await e.run();assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(e.count(),1);assert.equal(e.state()[0].status,'COMMITTED');
+});
+test('E832 manual same-price drawing prevents mutation',async()=>{
+ const e=environment();const m={drawingId:'human_same_level',chartIndex:0,tool:'HorizontalLine',
+ text:'manual line',anchors:[{time:NOW,price:47500}],authorKind:'human'};
+ e.x.workspace.drawings.push({drawingId:m.drawingId,chartIndex:0,tool:m.tool});e.x.drawingList.marks.push(m);
+ const r=await e.run();assert.equal(r.status,'BLOCKED');assert.equal(e.count(),0);assert.deepEqual(e.state(),[]);
 });
