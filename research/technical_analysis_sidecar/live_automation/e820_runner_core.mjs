@@ -34,6 +34,41 @@ export const fixedSafety=Object.freeze({
 export const block=(reason,extra={})=>Object.freeze({
  version:RUNNER_VERSION,status:'BLOCKED',reason,...extra,...fixedSafety
 });
+// E8.35: retain a narrow, actionable read-only proposal for an operator.
+// The existing authenticated runner and scheduled mode stay unchanged.
+// No arbitrary text, raw upstream object, credentials, or chart mutation.
+function proposalDetails(body,upstreamStatus){
+ const unavailable={proposal_details_status:'UNAVAILABLE',workspace_version:null,proposals:[]};
+ if(body.workspace_id!=='Bff6ymmQ'||!Number.isSafeInteger(body.workspace_version)||
+    body.workspace_version<1||!analysisId(body.source_analysis_id)||
+    !Array.isArray(body.proposals)||body.proposals.length>2)return unavailable;
+ if(upstreamStatus==='NOOP'&&body.proposals.length===0)
+    return {proposal_details_status:'NOOP',workspace_version:body.workspace_version,proposals:[]};
+ if(upstreamStatus!=='READY_BUT_WRITER_DISABLED'||body.proposals.length===0)return unavailable;
+ const out=[],panes=new Set();
+ for(const a of body.proposals){
+  const m=typeof a?.idempotency_key==='string'&&/^Bff6ymmQ\|BYBIT_SPOT\|BTCUSDT\|(4H|1D)\|(4H|1D):([HL]):([0-9]{13}):BREAK$/.exec(a.idempotency_key);
+  if(!m||m[1]!==m[2])return unavailable;
+  const pane=m[1]==='4H'?0:1,period=m[1]==='4H'?14400000:86400000;
+  if(a.chartIndex!==pane||panes.has(pane)||a.tool!=='HorizontalLine'||
+     !Array.isArray(a.anchors)||a.anchors.length!==1)return unavailable;
+  const anchor=a.anchors[0],event=m[2]+':'+m[3]+':'+m[4]+':BREAK';
+  const bos=a.text==='FWIOS BOS '+m[1]+' '+event;
+  const choch=a.text==='FWIOS CHOCH '+m[1]+' '+event;
+  const color=choch?'#E49A34':m[3]==='H'?'#2EAB64':'#D95763';
+  if((!bos&&!choch)||anchor?.role!=='point'||!Number.isSafeInteger(anchor.time)||
+     anchor.time<=Number(m[4])||anchor.time>=1e13||anchor.time%period!==0||
+     typeof anchor.price!=='number'||!Number.isFinite(anchor.price)||anchor.price<=0||
+     a.style?.color!==color||a.style?.lineWidth!==2||
+     a.style?.lineStyle!==(choch?'dashed':'solid'))return unavailable;
+  panes.add(pane);
+  out.push({idempotency_key:a.idempotency_key,chartIndex:pane,tool:'HorizontalLine',
+   anchors:[{role:'point',time:anchor.time,price:anchor.price}],text:a.text,
+   style:{color,lineWidth:2,lineStyle:choch?'dashed':'solid'}});
+ }
+ return {proposal_details_status:'READY_FOR_OPERATOR_REVIEW',workspace_version:body.workspace_version,proposals:out};
+}
+
 // Sanitizes a response from the *fixed* verified E8.19. Even success cannot
 // activate chart writer, mutate prices, or establish provider write scope.
 export function summarizeUpstream(status,body){
@@ -60,7 +95,7 @@ export function summarizeUpstream(status,body){
     &&body.chart_mutation===false&&body.writer_enabled===false
     &&body.automatic_drawing===false&&body.cron_enabled===false)
    return Object.freeze({version:RUNNER_VERSION,
-     status:'READONLY_LIVE_HTTP_VERIFIED',...fields,...fixedSafety});
+     status:'READONLY_LIVE_HTTP_VERIFIED',...fields,...proposalDetails(body,upstreamStatus),...fixedSafety});
  return block(status===401||status===403?'UPSTREAM_AUTH_BLOCKED':
    'UPSTREAM_BLOCKED_OR_UNVERIFIED',fields);
 }
