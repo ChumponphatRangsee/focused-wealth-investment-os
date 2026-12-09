@@ -156,6 +156,7 @@ def run_copy_normalization(port, *, source_id, executed_at=None, timestamp_evide
     """Default dry-run; explicit apply performs ONE batch; ambiguity => quarantine.
     No blind retry/rollback: timeout is followed by a read-only investigation.
     The caller must resolve UNKNOWN manually before any new write.
+    No durable quarantine store is supplied; repeated calls are not a recovery protocol.
     Client-side preflight is not server-side CAS.
     """
     attempted = 0
@@ -193,7 +194,9 @@ def run_copy_normalization(port, *, source_id, executed_at=None, timestamp_evide
         title3, grid3 = port.snapshot()
         cells = grid3[row-4]
         expected_status = "FX_REFERENCE_READY" if matrix[row-4][10] == "THB" else "FX_REFERENCE_LEDGER_RATE"
-        unchanged = title3 == title and _protected(grid3,row) == protected
+        unchanged = (title3 == title and _protected(grid3,row) == protected
+                     and tuple(tuple(_value(x) for x in cells[:22]) for cells in grid3)
+                     == tuple(tuple(_value(x) for x in cells[:22]) for cells in grid))
         match = (unchanged and _typed(cells[22]) == {"numberValue":float(rate)}
                  and _typed(cells[24]) == {"stringValue":proof}
                  and _value(cells[25]) == expected_status
