@@ -1,0 +1,47 @@
+name: FWIOS E8.24 COPY-only real PostgreSQL concurrency (NO Production)
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/drawing_automation/e824_lab_transitions.sql'
+      - 'research/technical_analysis_sidecar/drawing_automation/e824_lab_postgres_integration.py'
+      - 'research/technical_analysis_sidecar/drawing_automation/E8_17_PRIVATE_JOURNAL_STORAGE_FOUNDATION.sql'
+      - '.github/workflows/fwios-e824-postgres-copy-only-race.yml'
+permissions:
+  contents: read
+jobs:
+  e824-real-isolated-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      isolated_db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: e824_ci_only
+          POSTGRES_DB: e824_lab_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d e824_lab_ci"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify fixed PostgreSQL test-only DB
+        run: |
+          test "${E824_TEST_DATABASE_URL}" = "postgresql://postgres:e824_ci_only@localhost:5432/e824_lab_ci"
+          python -m py_compile research/technical_analysis_sidecar/drawing_automation/e824_lab_postgres_integration.py
+        env:
+          E824_TEST_DATABASE_URL: postgresql://postgres:e824_ci_only@localhost:5432/e824_lab_ci
+      - name: Install pinned isolated PostgreSQL integration driver
+        run: python -m pip install "psycopg[binary]==3.2.9"
+      - name: Actual row-lock contention / fence / backend crash / quarantine tests
+        env:
+          E824_TEST_DATABASE_URL: postgresql://postgres:e824_ci_only@localhost:5432/e824_lab_ci
+        run: python research/technical_analysis_sidecar/drawing_automation/e824_lab_postgres_integration.py -v
