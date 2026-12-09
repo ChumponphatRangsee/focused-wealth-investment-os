@@ -139,10 +139,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(call(self.c,"DISPATCH",fence=f)["reason"],"HELD_OR_SHORT_LEASE")
         self.assertEqual(call(self.c,"RESERVE",tag="L")["status"],"STOP_FOR_REVIEW")
     def test_09_rollback_is_not_ack(self):
-        with self.c.transaction():
+        with self.c.transaction(force_rollback=True):
             f=reserve(self.c)
             self.assertEqual(call(self.c,"DISPATCH",fence=f)["status"],"ADD_DISPATCHED")
-            self.c.execute("rollback")
         self.assertEqual(self.c.execute("select count(*) from e829_lab.drawing_journal").fetchone()[0],0)
 
 def restart_prepare():
