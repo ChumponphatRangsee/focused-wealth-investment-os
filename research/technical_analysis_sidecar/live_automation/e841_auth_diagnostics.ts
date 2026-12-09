@@ -1,0 +1,87 @@
+// Targeted one-shot authentication diagnostics using existing E820 credentials.
+// Read-only MCP discovery and SELECT 1 against fixed restricted DB roles.
+// No ADD, COMMIT, role changes, credential disclosure, or guessed introspection endpoint.
+import postgres from 'npm:postgres@3.4.3';
+const URL='https://mcp.openmarket.xyz/';
+const id=(x:unknown)=>typeof x==='string'&&/^[A-Za-z0-9_.:@-]{8,128}$/.test(x);
+const obj=(x:any)=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+async function bounded(response:Response,maximum:number){
+ const reader=response.body?.getReader();
+ if(!reader)throw Error('MCP_BODY_UNAVAILABLE');
+ const decoder=new TextDecoder();let raw='',size=0;
+ try{while(true){const {value,done}=await reader.read();if(done)break;
+  size+=value.byteLength;if(size>maximum)throw Error('MCP_BODY_TOO_LARGE');
+  raw+=decoder.decode(value,{stream:true});
+ }return raw+decoder.decode()}finally{reader.releaseLock()}
+}
+async function provider(){
+ const token=Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'';
+ if(token.length<20||token.length>8192)return {status:'TOKEN_UNAVAILABLE'};
+ let next=0,session='',version='2025-03-26';
+ let phase='INITIALIZE';
+ async function rpc(method:string,params?:Record<string,unknown>){
+  if(!['initialize','notifications/initialized','tools/list'].includes(method))throw Error('METHOD_BLOCKED');
+  const n=++next,notify=method==='notifications/initialized';
+  const headers=new Headers({authorization:'Bearer '+token,accept:'application/json, text/event-stream','content-type':'application/json'});
+  if(session)headers.set('Mcp-Session-Id',session);
+  if(method!=='initialize')headers.set('MCP-Protocol-Version',version);
+  const res=await fetch(URL,{method:'POST',headers,redirect:'error',cache:'no-store',
+   body:JSON.stringify({jsonrpc:'2.0',...(notify?{}:{id:n}),method,...(params?{params}:{})}),
+   signal:AbortSignal.timeout(9000)});
+  if(!res.ok)throw Error('MCP_HTTP_'+res.status);
+  if(notify){await res.body?.cancel();return {}}
+  const sid=res.headers.get('mcp-session-id');if(sid){if(!/^[A-Za-z0-9_.:-]{8,160}$/.test(sid))throw Error('SESSION_INVALID');session=sid}
+  const raw=await bounded(res,method==='tools/list'?2097152:163840);
+  const messages:any[]=[];
+  if((res.headers.get('content-type')||'').includes('text/event-stream')){
+   for(const block of raw.split(/\r?\n\r?\n/)){const d=block.split(/\r?\n/).filter(x=>x.startsWith('data:')).map(x=>x.slice(5).trim()).join('\n');
+    if(d&&d!=='[DONE]')try{messages.push(JSON.parse(d))}catch{}}
+  }else{messages.push(JSON.parse(raw))}
+  const m=messages.find(x=>obj(x)&&x.id===n);
+  if(!m||m.error||!obj(m.result))throw Error('MCP_ENVELOPE_INVALID');
+  return m.result;
+ }
+ try{
+  const init=await rpc('initialize',{protocolVersion:version,capabilities:{},clientInfo:{name:'fwios-e841-auth-diagnostics',version:'1.0.0'}});
+  if(typeof init.protocolVersion!=='string'||!/^20\d{2}-\d\d-\d\d$/.test(init.protocolVersion))throw Error('MCP_PROTOCOL_INVALID');
+  version=init.protocolVersion;
+  // Observe whether actual authenticated provider response contains identity/scope
+  // metadata. Do not interpret arbitrary metadata as an authoritative contract.
+  const meta=[init,init._meta,init.auth,init.authorization,init.serverInfo].filter(obj);
+  const metadataFields={agent_id_present:meta.some(x=>id(x.agentId??x.agent_id)),
+   credential_id_present:meta.some(x=>id(x.credentialId??x.credential_id??x.tokenId??x.token_id)),
+   scopes_present:meta.some(x=>Array.isArray(x.scopes)||typeof x.scope==='string'),
+   expiry_present:meta.some(x=>typeof (x.expiresAtMs??x.expiresAt??x.expires_at??x.exp)==='number'||typeof (x.expiresAt??x.expires_at)==='string')};
+  phase='INITIALIZED';await rpc('notifications/initialized');
+  phase='TOOL_DISCOVERY';const names=new Set<string>();const cursors=new Set<string>();let cursor:string|undefined;
+  for(let i=0;i<8;i++){
+   const page=await rpc('tools/list',cursor?{cursor}:{});
+   if(!Array.isArray(page.tools)||page.tools.length>250)throw Error('TOOL_LIST_INVALID');
+   for(const tool of page.tools){if(!obj(tool)||typeof tool.name!=='string'||tool.name.length>160)throw Error('TOOL_NAME_INVALID');names.add(tool.name)}
+   if(names.size>250)throw Error('TOOL_LIST_TOO_LARGE');
+   const c=page.nextCursor??page.next_cursor;
+   if(c===null||c===undefined||c==='')return {status:'AUTHENTICATED_TOOL_DISCOVERY',read_tools_visible:names.has('chart_show')&&names.has('chart_drawing_list'),
+    add_tool_visible:names.has('chart_drawing_add'),trade_named_tool_visible:[...names].some(n=>/(^|[_:/.-])(trade|order|broker|buy|sell|position)([_:/.-]|$)/i.test(n)),
+    provider_metadata_fields:metadataFields,provider_scope_binding_verified:false};
+   if(typeof c!=='string'||c.length>4096||cursors.has(c))throw Error('CURSOR_INVALID');
+   cursors.add(c);cursor=c;
+  }throw Error('DISCOVERY_INCOMPLETE');
+ }catch(e){const m=e instanceof Error?e.message:'';return {status:'AUTH_PROBE_FAILED',phase,reason:/^(MCP_[A-Z0-9_]+|TOOL_[A-Z0-9_]+|CURSOR_INVALID|DISCOVERY_INCOMPLETE|SESSION_INVALID)$/.test(m)?m:'TRANSPORT_OR_PARSE_ERROR'}}
+}
+async function native(env:string,role:string){
+ const dsn=Deno.env.get(env);
+ if(!dsn)return {status:'DSN_UNPROVISIONED'};
+ let url:URL;try{url=new URL(dsn)}catch{return {status:'DSN_INVALID'}}
+ if(!['postgres:','postgresql:'].includes(url.protocol)||url.hostname!=='db.ysjbmeukwbfnxnwqchuq.supabase.co'||url.port!=='5432'||url.username!==role||url.pathname!=='/postgres'||!url.password||url.search||url.hash)return {status:'DSN_SCOPE_INVALID'};
+ let sql;
+ try{
+  sql=postgres(dsn,{max:1,prepare:false,connect_timeout:5,idle_timeout:5,ssl:{rejectUnauthorized:true},connection:{statement_timeout:'5000'}});
+  const rows=await sql.unsafe('select current_user::text as role,session_user::text as login,current_database() as db');
+  return {status:rows.length===1&&rows[0].role===role&&rows[0].login===role&&rows[0].db==='postgres'?'NATIVE_LOGIN_VERIFIED':'NATIVE_IDENTITY_MISMATCH'};
+ }catch(e){const c=(e as {code?:string})?.code;return {status:'NATIVE_LOGIN_FAILED',error_code:typeof c==='string'&&['28000','28P01','42501','53300','57P03','CONNECT_TIMEOUT','ETIMEDOUT','ENETUNREACH','EHOSTUNREACH','ECONNREFUSED','ENOTFOUND','EAI_AGAIN','SELF_SIGNED_CERT_IN_CHAIN','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID'].includes(c)?c:'UNCLASSIFIED'};}
+ finally{if(sql)await sql.end({timeout:5}).catch(()=>{})}
+}
+export async function runAuthDiagnostics(){
+ const [openmarket,writer,verifier]=await Promise.all([provider(),native('FWIOS_E840_NATIVE_WRITER_DSN','fwios_chart_writer'),native('FWIOS_E841_NATIVE_VERIFIER_DSN','fwios_chart_receipt_verifier')]);
+ return {status:'AUTH_DIAGNOSTICS_OBSERVED',openmarket,writer,verifier,chart_mutation:false,writer_enabled:false,automatic_drawing:false,auto_trade:false,portfolio_mutation:false,shadow_automation:'OFF',capital_lineage_production_activation:'BLOCKED'};
+}
