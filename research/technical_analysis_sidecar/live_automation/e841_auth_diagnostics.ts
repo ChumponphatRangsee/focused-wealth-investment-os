@@ -2,7 +2,7 @@
 // Read-only MCP discovery and SELECT 1 against fixed restricted DB roles.
 // No ADD, COMMIT, role changes, credential disclosure, or guessed introspection endpoint.
 import postgres from 'npm:postgres@3.4.3';
-const URL='https://mcp.openmarket.xyz/';
+const MCP_URL='https://mcp.openmarket.xyz/';
 const id=(x:unknown)=>typeof x==='string'&&/^[A-Za-z0-9_.:@-]{8,128}$/.test(x);
 const obj=(x:any)=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 async function bounded(response:Response,maximum:number){
@@ -25,7 +25,7 @@ async function provider(){
   const headers=new Headers({authorization:'Bearer '+token,accept:'application/json, text/event-stream','content-type':'application/json'});
   if(session)headers.set('Mcp-Session-Id',session);
   if(method!=='initialize')headers.set('MCP-Protocol-Version',version);
-  const res=await fetch(URL,{method:'POST',headers,redirect:'error',cache:'no-store',
+  const res=await fetch(MCP_URL,{method:'POST',headers,redirect:'error',cache:'no-store',
    body:JSON.stringify({jsonrpc:'2.0',...(notify?{}:{id:n}),method,...(params?{params}:{})}),
    signal:AbortSignal.timeout(9000)});
   if(!res.ok)throw Error('MCP_HTTP_'+res.status);
@@ -75,7 +75,7 @@ async function native(env:string,role:string){
  if(!['postgres:','postgresql:'].includes(url.protocol)||url.hostname!=='db.ysjbmeukwbfnxnwqchuq.supabase.co'||url.port!=='5432'||url.username!==role||url.pathname!=='/postgres'||!url.password||url.search||url.hash)return {status:'DSN_SCOPE_INVALID'};
  let sql;
  try{
-  sql=postgres(dsn,{max:1,prepare:false,connect_timeout:5,idle_timeout:5,ssl:{rejectUnauthorized:true},connection:{statement_timeout:'5000'}});
+  sql=postgres(dsn,{max:1,prepare:false,connect_timeout:5,idle_timeout:5,ssl:{rejectUnauthorized:true},connection:{statement_timeout:5000}});
   const rows=await sql.unsafe('select current_user::text as role,session_user::text as login,current_database() as db');
   return {status:rows.length===1&&rows[0].role===role&&rows[0].login===role&&rows[0].db==='postgres'?'NATIVE_LOGIN_VERIFIED':'NATIVE_IDENTITY_MISMATCH'};
  }catch(e){const c=(e as {code?:string})?.code;return {status:'NATIVE_LOGIN_FAILED',error_code:typeof c==='string'&&['28000','28P01','42501','53300','57P03','CONNECT_TIMEOUT','ETIMEDOUT','ENETUNREACH','EHOSTUNREACH','ECONNREFUSED','ENOTFOUND','EAI_AGAIN','SELF_SIGNED_CERT_IN_CHAIN','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID'].includes(c)?c:'UNCLASSIFIED'};}
