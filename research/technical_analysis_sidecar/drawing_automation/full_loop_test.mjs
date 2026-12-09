@@ -47,6 +47,7 @@ function setup(){
    claimed.add(key);return {acquired:true,fenceToken:'fence:abcdefghijklmnop',
     leaseUntilMs:NOW+120000};},
   async holdPending(){counts.hold++;return {ok:true,status:'PENDING'};},
+  async readStatus(){return {workspace_id:'Bff6ymmQ',status:'CLEAR',unresolved_count:0,lease_state:'IDLE',active_event_key:null};},
   async markDispatched({fenceToken}){counts.dispatch++;return {ok:true,status:'DISPATCHED',fenceToken};},
   async markUnknown(){counts.unknown++;return {ok:true};},
   async markAborted(){return {ok:true};},
