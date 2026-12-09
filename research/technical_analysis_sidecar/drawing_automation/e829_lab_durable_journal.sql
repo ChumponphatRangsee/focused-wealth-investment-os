@@ -77,8 +77,9 @@ BEGIN
  anchor:=a->'anchors'->0;
  IF jsonb_typeof(anchor) IS DISTINCT FROM 'object' THEN
    RETURN jsonb_build_object('status','BLOCKED','reason','BAD_ANCHOR'); END IF;
- IF (SELECT count(*) FROM jsonb_object_keys(anchor))<>2
-    OR anchor->'time' IS DISTINCT FROM to_jsonb(event_time)
+ IF (SELECT count(*) FROM jsonb_object_keys(anchor))<>3
+    OR anchor->>'role' IS DISTINCT FROM 'point'
+    OR anchor->'time' IS DISTINCT FROM a->'closed_at_ms'
     OR jsonb_typeof(anchor->'price') IS DISTINCT FROM 'number'
     OR COALESCE(anchor->>'price','') !~ '^[0-9]+([.][0-9]+)?$'
     OR (anchor->>'price')::numeric<=0
