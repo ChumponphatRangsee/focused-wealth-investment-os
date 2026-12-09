@@ -1,10 +1,14 @@
-name: FWIOS E8.29 G2 COPY-only durable journal and restart
+name: FWIOS E8.29-E8.30 COPY-only journal restart and Writer integration
 on:
   pull_request:
     paths:
       - 'research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal.sql'
       - 'research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal_test.py'
       - 'research/technical_analysis_sidecar/drawing_automation/E8_17_PRIVATE_JOURNAL_STORAGE_FOUNDATION.sql'
+      - 'research/technical_analysis_sidecar/drawing_automation/e830_lab_bridge.py'
+      - 'research/technical_analysis_sidecar/drawing_automation/e830_writer_journal_integration_test.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/writer.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/plan.mjs'
       - '.github/workflows/fwios-e829-copy-journal.yml'
 permissions:
   contents: read
@@ -57,3 +61,8 @@ jobs:
           exit 1
       - name: Verify actual postmaster restart and durable non-replay
         run: python research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal_test.py verify-restart
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: E8.30 actual Writer candidate plus real committed DB and synthetic provider
+        run: node --test research/technical_analysis_sidecar/drawing_automation/e830_writer_journal_integration_test.mjs
