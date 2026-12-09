@@ -70,6 +70,37 @@ async function nativeIdentity(sql){
  const a=await sql.unsafe('select current_user::text as role,session_user::text as login,current_database() as db');
  return a?.length===1&&a[0].role===ROLE&&a[0].login===ROLE&&a[0].db==='postgres';
 }
+function readVerifierDsn(){
+ const dsn=Deno.env.get('FWIOS_E841_NATIVE_VERIFIER_DSN');
+ if(!dsn)throw Error('NATIVE_VERIFIER_DSN_UNPROVISIONED');
+ let u;try{u=new URL(dsn)}catch{throw Error('NATIVE_VERIFIER_DSN_INVALID')}
+ if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname!=='db.ysjbmeukwbfnxnwqchuq.supabase.co'||
+   u.port!=='5432'||u.username!==ROLE||u.pathname!=='/postgres'||!u.password||u.search||u.hash)
+  throw Error('NATIVE_VERIFIER_DSN_SCOPE_INVALID');
+ return dsn;
+}
+function openVerifierSql(dsn){
+ return postgres(dsn,{max:1,prepare:false,connect_timeout:5,idle_timeout:10,
+    ssl:{rejectUnauthorized:true},connection:{statement_timeout:'5000',lock_timeout:'2000'}});
+}
+// Preflight from the verifier's own separately controlled process before the
+// writer reserves or dispatches. No writes; never return credential values.
+export async function preflightNativeVerifier({verifyBinding,release}={}){
+ if(!releaseOk(release)||typeof verifyBinding!=='function')return stop('VERIFIER_RELEASE_OR_BINDING_UNAVAILABLE');
+ let sql;
+ try{
+  const token=Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'';
+  if(token.length<20||token.length>8192)return stop('PROVIDER_TOKEN_UNAVAILABLE');
+  const b=await verifyBinding(token);
+  if(!b||!bindingOk(b,{agent_id:b.agentId,credential_id:b.credentialId}))return stop('PROVIDER_BINDING_UNVERIFIED');
+  sql=openVerifierSql(readVerifierDsn());
+  if(!await nativeIdentity(sql))return stop('NATIVE_VERIFIER_IDENTITY_MISMATCH');
+  const p=await sql.unsafe("select has_function_privilege(current_user,'fwios_chart_internal.e841_commit_observed_receipt(text,bigint,text)','EXECUTE') as can_commit, has_function_privilege(current_user,'fwios_chart_internal.e839_transition(text,text,text,bigint,bigint)','EXECUTE') as can_dispatch");
+  if(p?.length!==1||p[0].can_commit!==true||p[0].can_dispatch!==false)return stop('NATIVE_VERIFIER_PRIVILEGE_MISMATCH');
+  return Object.freeze({status:'NATIVE_VERIFIER_READY',role:ROLE,workspace_id:W});
+ }catch{return stop('NATIVE_VERIFIER_PREFLIGHT_FAILED_NO_RETRY')}
+ finally{if(sql)await sql.end({timeout:5}).catch(()=>{})}
+}
 // Separate server-only process entry, not an HTTP endpoint. No connection
 // before the independent release record and actual provider binding exist.
 export async function commitObservedReceipt({observed,verifyBinding,release}={}){
@@ -86,18 +117,12 @@ export async function commitObservedReceipt({observed,verifyBinding,release}={})
   const token=Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'';
   if(token.length<20||token.length>8192||!bindingOk(await verifyBinding(token),r))
    return stop('PROVIDER_BINDING_UNVERIFIED');
-  const dsn=Deno.env.get('FWIOS_E841_NATIVE_VERIFIER_DSN');
-  if(!dsn)return stop('NATIVE_VERIFIER_DSN_UNPROVISIONED');
-  let u;try{u=new URL(dsn)}catch{return stop('NATIVE_VERIFIER_DSN_INVALID')}
-  if(!['postgres:','postgresql:'].includes(u.protocol)||u.hostname!=='db.ysjbmeukwbfnxnwqchuq.supabase.co'||
-    u.port!=='5432'||u.username!==ROLE||u.pathname!=='/postgres'||!u.password||u.search||u.hash)
-   return stop('NATIVE_VERIFIER_DSN_SCOPE_INVALID');
+  const dsn=readVerifierDsn();
   const chart=createCloudChartReadOnly({token});
   const [w,l]=await Promise.all([chart.show(W),chart.list(W)]);
   if(!readbackOk(w,l,r)||!fresh(r))return stop('INDEPENDENT_PROVIDER_READBACK_UNVERIFIED');
   if(!bindingOk(await verifyBinding(token),r)||!fresh(r))return stop('PROVIDER_BINDING_CHANGED_OR_EXPIRED');
-  sql=postgres(dsn,{max:1,prepare:false,connect_timeout:5,idle_timeout:10,
-    ssl:{rejectUnauthorized:true},connection:{statement_timeout:'5000',lock_timeout:'2000'}});
+  sql=openVerifierSql(dsn);
   if(!await nativeIdentity(sql)||!fresh(r))return stop('NATIVE_VERIFIER_IDENTITY_OR_RECEIPT_STALE');
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))),
     b=>b.toString(16).padStart(2,'0')).join('');
