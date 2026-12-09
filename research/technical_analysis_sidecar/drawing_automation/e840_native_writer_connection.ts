@@ -18,6 +18,8 @@ export async function openNativeJournal(provenance:{agentId:string,engineSha:str
  const sql=postgres(dsn,{max:1,prepare:false,connect_timeout:5,idle_timeout:10,
    ssl:{rejectUnauthorized:true}});
  try{
+   const identity=await sql.unsafe("select current_user::text as role,session_user::text as login,current_database() as db,(select ssl from pg_stat_ssl where pid=pg_backend_pid()) as tls,has_function_privilege(current_user,'fwios_chart_internal.e839_transition(text,text,text,bigint,bigint)','EXECUTE') as can_dispatch,has_function_privilege(current_user,'fwios_chart_internal.e841_commit_observed_receipt(text,bigint,text)','EXECUTE') as can_commit");
+   if(identity.length!==1||identity[0].role!=='fwios_chart_writer'||identity[0].login!=='fwios_chart_writer'||identity[0].db!=='postgres'||identity[0].tls!==true||identity[0].can_dispatch!==true||identity[0].can_commit!==false)throw Error('NATIVE_WRITER_IDENTITY_OR_PRIVILEGE_MISMATCH');
    const journal=createNativeJournalTransport({sql,...provenance});
    const status=await journal.readStatus({scope:'Bff6ymmQ'});
    if(status.status!=='CLEAR'||status.lease_state!=='IDLE'||status.unresolved_count!==0)
