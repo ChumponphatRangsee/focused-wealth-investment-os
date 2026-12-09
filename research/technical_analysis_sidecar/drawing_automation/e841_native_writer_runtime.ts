@@ -18,7 +18,7 @@ type VerifyBinding=(token:string)=>Promise<Binding>;
 // invoking its separate E841 COMMIT connection. A local function that merely
 // echoes supplied claims is not an acceptable transport implementation.
 type IsolatedVerifier={
- preflight:()=>Promise<{status:string,role:string,workspace_id:string}>;
+ preflight:()=>Promise<{status:string,role:string,workspace_id:string,agent_id:string,credential_id:string}>;
  commit:(observed:unknown)=>Promise<{ok:boolean,status:string,event_key:string,drawing_id:string,
   confirmed_workspace_version:number,receipt_sha256:string}>;
 };
@@ -60,7 +60,8 @@ async function connectReleasedPorts({token,verifyBinding,verifier,provenance,rel
  if(!validBinding(binding))throw Error('PROVIDER_BINDING_UNVERIFIED');
  const v=await verifier.preflight();
  if(v?.status!=='NATIVE_VERIFIER_READY'||v.role!=='fwios_chart_receipt_verifier'||
-    v.workspace_id!==WORKSPACE)throw Error('ISOLATED_VERIFIER_PREFLIGHT_UNVERIFIED');
+    v.workspace_id!==WORKSPACE||v.agent_id!==binding.agentId||
+    v.credential_id!==binding.credentialId)throw Error('ISOLATED_VERIFIER_PREFLIGHT_UNVERIFIED');
  const native=await openNativeJournal({...provenance,agentId:binding.agentId});
  try{
    let observed:any=null,permit:any=null,commitAttempted=false;
