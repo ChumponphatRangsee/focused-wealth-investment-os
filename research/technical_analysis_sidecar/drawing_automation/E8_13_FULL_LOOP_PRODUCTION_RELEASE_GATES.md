@@ -32,3 +32,23 @@ User authorized proceeding toward an unattended Production Full Loop for *BTC By
 - User intent to allow future Paper Demo is **not** an authorization to place demo/live orders. No strategy retuning, trading, chart annotations automatically enabled by this PR.
 
 **Release decision:** Production Full Loop `BLOCKED_CLOUD_AUTH_AND_DURABLE_JOURNAL` until gates are independently verified. No silent loop activation.
+
+
+## Operator direction — simplify release prerequisites (2026-12-09)
+
+**Status: PROPOSED CONTRACT REVISION / ON HOLD, not an effective Production release.**
+The operator requests removing release prerequisites that delay the chart-only main feature. Record the requested simplification here in the existing draft PR, without treating skipped verification as passed or superseding the active release contract before a valid revision is adopted.
+
+Proposed deferred verification work:
+- Extended offline/lab regression campaigns beyond the focused integration checks.
+- Separate simultaneous-session contention demonstration (G3) before the first bounded chart-only integration attempt.
+- Separate crash/restart and recovery drill before the first bounded chart-only integration attempt.
+- Repetitive phase-specific readiness signoffs that do not add new live evidence.
+
+These items are ON HOLD / NOT VERIFIED, not PASS. The proposal does not remove runtime atomic locking, unique event keys, fencing, durable pre-ADD dispatch, UNKNOWN quarantine, no blind retries, provider readback or durable COMMIT. It does not establish that any skipped tests are unnecessary for unattended operation.
+
+Required functional and authorization boundaries remain: genuine authenticated chart-only provider identity with trade scope excluded; exact workspace Bff6ymmQ and Bybit BTCUSDT 4H/1D confirmed closed-candle source; live restricted-role authentication and durable Journal/COMMIT; bounded one-operation ADD-only with preservation of existing drawings; independent observation and fail-closed behavior; explicit operator authorization for deployment and automatic activation. No fabricated release flags, arbitrary provider identity, broker access, new database objects, price worker changes, portfolio mutations, or automatic trading.
+
+Database roles and both password settings have been observed configured; DSN Secrets are user-reported provisioned, not live-authenticated. E841 COMMIT database API is deployed; verifier connection code remains in this draft PR. The remaining runtime assembly and provider-authoritative binding are implementation dependencies, not optional paperwork.
+
+Until the revised contract is validly adopted and the actual functional and authorization dependencies are met, the existing active gates remain enforced, both native roles remain NOLOGIN, automatic drawing remains disabled, and E8.21 read-only scheduling remains unchanged. No activation or positive live receipt is claimed by this proposal.
