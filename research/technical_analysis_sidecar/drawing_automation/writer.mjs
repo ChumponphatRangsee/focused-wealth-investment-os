@@ -41,7 +41,7 @@ async function holdPendingBeforeDispatch(journal,key,fence,reason){
  }catch{}
  return result('STOP_FOR_REVIEW',
    held?reason:'PRE_DISPATCH_PENDING_HOLD_NOT_VERIFIED_NO_ADD',
-   {idempotency_key:key,outcome_phase:'PRE_DISPATCH',pending_hold_verified:held});
+   {idempotency_key:key,outcome_phase:'PRE_DISPATCH',pending_hold_verified:held,journal_review_required:true});
 }
 // This path is invoked ONLY after a durable DISPATCH ack and an attempted
 // OpenMarket ADD. UNKNOWN is now a valid E8.17 journal transition.
@@ -53,10 +53,10 @@ async function quarantineAfterProviderCall(journal,key,fence,reason){
  }catch{}
  return result('UNKNOWN_OUTCOME_REVIEW_REQUIRED',reason,
    {idempotency_key:key,outcome_phase:'AFTER_PROVIDER_CALL',
-    unknown_journal_verified:ackVerified});
+    unknown_journal_verified:ackVerified,journal_review_required:true});
 }
 const ambiguousDispatch=(key,reason)=>result('STOP_FOR_REVIEW',reason,{
- idempotency_key:key,outcome_phase:'DISPATCH_ACK_AMBIGUOUS_PROVIDER_NOT_CALLED',
+ idempotency_key:key,outcome_phase:'DISPATCH_ACK_AMBIGUOUS_PROVIDER_NOT_CALLED',journal_review_required:true,
  automatic_retry:false
 });
 /**
