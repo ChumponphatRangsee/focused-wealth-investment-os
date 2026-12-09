@@ -138,6 +138,22 @@ class Tests(unittest.TestCase):
         self.c.execute("update e829_lab.workspace_lease set lease_expires_at=clock_timestamp()-interval '1 second'")
         self.assertEqual(call(self.c,"DISPATCH",fence=f)["reason"],"HELD_OR_SHORT_LEASE")
         self.assertEqual(call(self.c,"RESERVE",tag="L")["status"],"STOP_FOR_REVIEW")
+    def test_10_read_status_is_consistent_and_private(self):
+        state=lambda:self.c.execute("select e829_lab.read_status()").fetchone()[0]
+        self.assertEqual(state()["status"],"CLEAR")
+        for role in ("anon","authenticated","service_role"):
+            self.assertFalse(self.c.execute("select has_function_privilege(%s,'e829_lab.read_status()','EXECUTE')",(role,)).fetchone()[0])
+        f=reserve(self.c)
+        self.assertEqual((state()["status"],state()["unresolved_count"],state()["lease_state"]),("REVIEW_REQUIRED",1,"PENDING"))
+        self.assertEqual(call(self.c,"DISPATCH",fence=f)["status"],"ADD_DISPATCHED")
+        self.assertEqual(state()["lease_state"],"ADD_DISPATCHED")
+        self.assertEqual(call(self.c,"UNKNOWN",fence=f)["status"],"UNKNOWN")
+        self.assertEqual(state()["lease_state"],"UNKNOWN")
+        self.c.execute("update e829_lab.workspace_lease set lease_expires_at=clock_timestamp()-interval '1 second'")
+        self.assertEqual(state()["status"],"REVIEW_REQUIRED")
+        self.c.execute("update e829_lab.drawing_journal set status='CONFLICT'")
+        self.c.execute("update e829_lab.workspace_lease set lease_state='CONFLICT'")
+        self.assertEqual(state()["lease_state"],"CONFLICT")
     def test_09_rollback_is_not_ack(self):
         with self.c.transaction(force_rollback=True):
             f=reserve(self.c)
