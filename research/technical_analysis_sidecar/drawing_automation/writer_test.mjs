@@ -256,3 +256,66 @@ test('MVP deferral never bypasses provider chart-only authorization',async()=>{
  assert.equal(r.status,'BLOCKED');
  assert.equal(e.calls.reserve,0);assert.equal(e.calls.add,0);
 });
+
+import {createMcpV2Resolver,validMcpV2Evidence,authReleaseAllowed,MCP_V2_PROFILE,MCP_V2_POLICY,MCP_V2_PEER,MCP_V2_TOOLS} from './mcp_v2_evidence.mjs';
+const v2Release=()=>({...release(),release_profile:MCP_V2_PROFILE,mvp_release_adopted:true,
+ concurrency_status:'DEFERRED_NOT_VERIFIED',recovery_status:'DEFERRED_NOT_VERIFIED',extended_testing_status:'DEFERRED_NOT_VERIFIED',
+ mcp_policy_id:MCP_V2_POLICY,expected_agent_id:MCP_V2_PEER,runtime_trading_forbidden:true,
+ provider_scope_binding_verified:false,trade_scope_excluded_verified:false,
+ provider_credential_id_status:'NOT_EXPOSED',provider_scope_status:'NOT_VERIFIED',provider_expiry_status:'NOT_EXPOSED'});
+const mockEvidence=()=>({kind:MCP_V2_POLICY,agentId:MCP_V2_PEER,workspaceId:'Bff6ymmQ',
+ credentialId:'fwios-sha256:'+'a'.repeat(64),tools:[...MCP_V2_TOOLS],observedAtMs:NOW,
+ provider_credential_id_status:'NOT_EXPOSED',provider_scope_status:'NOT_VERIFIED',provider_expiry_status:'NOT_EXPOSED'});
+test('MCP V2 release explicitly distinguishes runtime policy from unknown provider scopes',()=>{
+ const r=v2Release();assert.equal(releaseVerificationAllowed(r),true);assert.equal(authReleaseAllowed(r),true);
+ for(const change of [{provider_scope_binding_verified:true},{trade_scope_excluded_verified:true},{runtime_trading_forbidden:false},{expected_agent_id:'wrong'}])
+  assert.equal(authReleaseAllowed({...r,...change}),false);
+ assert.equal(authReleaseAllowed({...r,release_profile:'SIMPLIFIED_MVP_V1'}),false);
+});
+test('MCP V2 evidence rejects wrong peer/workspace, stale observations, invented metadata and missing tool',()=>{
+ const e=mockEvidence();assert.equal(validMcpV2Evidence(e,NOW),true);
+ for(const change of [{agentId:'agent:wrong'},{workspaceId:'wrong'},{observedAtMs:NOW-30001},
+ {observedAtMs:NOW+1},{credentialId:'provider-id'},{scopes:['mcp:read','mcp:chart']},
+ {expiresAtMs:NOW+60000},{tools:MCP_V2_TOOLS.slice(1)},{provider_scope_status:'VERIFIED'}])
+  assert.equal(validMcpV2Evidence({...e,...change},NOW),false);
+});
+test('MCP V2 writer can use verified evidence without invented scopes; missing evidence blocks before claim',async()=>{
+ const e=env();e.release=v2Release();delete e.client.scopes;e.client.agentId=MCP_V2_PEER;
+ const missing=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(missing.status,'BLOCKED');assert.equal(e.calls.reserve,0);
+ e.client.mcpEvidence=mockEvidence();const add=e.client.add;
+ e.client.add=async(a)=>{const out=await add(a);e.x.drawingList.marks.at(-1).authorId=MCP_V2_PEER;return out;};
+ const out=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(out.status,'RECORDED_AND_VERIFIED',out.reason);assert.equal(e.calls.add,1);assert.equal(e.calls.commit,1);
+});
+const fakeToken='offline-fixture-not-a-real-secret-000';
+async function fixturePin(){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(fakeToken))),b=>b.toString(16).padStart(2,'0')).join('');}
+function providerFixture({peer=MCP_V2_PEER,workspace='Bff6ymmQ',tools=[...MCP_V2_TOOLS],metadata={},cycle=false}={}){
+ const calls=[];
+ const requestFetch=async(url,options)=>{
+  assert.equal(url,'https://mcp.openmarket.xyz/');assert.equal(options.redirect,'error');
+  assert.equal(new Headers(options.headers).get('authorization'),'Bearer '+fakeToken);
+  const q=JSON.parse(options.body);calls.push(q);
+  if(q.method==='notifications/initialized')return new Response(null,{status:204});
+  let result;
+  if(q.method==='initialize')result={protocolVersion:'2025-03-26',...metadata};
+  else if(q.method==='tools/list')result={tools:tools.map(name=>({name})),...(cycle?{nextCursor:'repeat'}:{})};
+  else if(q.method==='tools/call'&&q.params.name==='chart_status')result={structuredContent:{peerId:peer,activeWorkspaceId:workspace}};
+  else throw Error('UNEXPECTED_TOOL');
+  return new Response(JSON.stringify({jsonrpc:'2.0',id:q.id,result}),{headers:{'content-type':'application/json'}});
+ };
+ return {calls,requestFetch};
+}
+test('MCP V2 resolver uses actual documented read-only identity and never accepts changed credential',async()=>{
+ const f=providerFixture(),verify=createMcpV2Resolver({expectedFingerprint:await fixturePin(),requestFetch:f.requestFetch});
+ await assert.rejects(()=>verify(fakeToken+'changed'),/CREDENTIAL_CHANGED/);assert.equal(f.calls.length,0);
+ const e=await verify(fakeToken);assert.equal(validMcpV2Evidence(e),true);assert.equal(e.agentId,MCP_V2_PEER);
+ assert.deepEqual(f.calls.filter(c=>c.method==='tools/call').map(c=>c.params.name),['chart_status']);
+});
+test('MCP V2 resolver stops on changed identity, missing tools, trade discovery, metadata or pagination cycle',async()=>{
+ for(const bad of [{peer:'agent:wrong'},{workspace:'wrong'},{tools:MCP_V2_TOOLS.slice(1)},
+ {tools:[...MCP_V2_TOOLS,'broker_order_create']},{metadata:{auth:{scopes:['mcp:trade']}}},{cycle:true}]){
+  const f=providerFixture(bad),verify=createMcpV2Resolver({expectedFingerprint:await fixturePin(),requestFetch:f.requestFetch});
+  await assert.rejects(()=>verify(fakeToken));assert.equal(f.calls.some(c=>c.params?.name==='chart_drawing_add'),false);
+ }
+});
