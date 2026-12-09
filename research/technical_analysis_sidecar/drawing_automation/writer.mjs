@@ -1,3 +1,4 @@
+import {MCP_V2_PROFILE,isMcpV2,authReleaseAllowed,validMcpV2Evidence} from './mcp_v2_evidence.mjs';
 // FWIOS E8.9 — guarded, dependency-injected single-operation writer PROTOTYPE.
 // No actual OpenMarket adapter, credentials, Supabase function, cron or writes.
 // Required port methods cannot be satisfied by a user-facing ChatGPT connection.
@@ -69,7 +70,7 @@ const ambiguousDispatch=(key,reason)=>result('STOP_FOR_REVIEW',reason,{
 // Legacy release remains supported; MVP deferral is explicit, never a fake PASS.
 // Adoption is a trusted server-side release decision, not a request flag.
 export function releaseVerificationAllowed(release){
- if(release?.release_profile==='SIMPLIFIED_MVP_V1')
+ if(['SIMPLIFIED_MVP_V1',MCP_V2_PROFILE].includes(release?.release_profile))
   return release.mvp_release_adopted===true &&
    release.concurrency_status==='DEFERRED_NOT_VERIFIED' &&
    release.recovery_status==='DEFERRED_NOT_VERIFIED' &&
@@ -86,17 +87,15 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
  // E8.23: these must originate from *independent provider* scope/agent
  // attestation and an operator-reviewed deployment record, NEVER from
  // tools/list, chart_show, an HTTP body, or the adapter's own booleans.
- if(release?.provider_scope_binding_verified!==true||
-   release?.cloud_agent_identity_verified!==true||
-   release?.trade_scope_excluded_verified!==true)
+ if(!authReleaseAllowed(release))
    return fail('E823_PROVIDER_CHART_ONLY_IDENTITY_NOT_ATTESTED');
  if(release?.durable_dispatch_barrier_verified!==true||
    release?.single_writer_release_approved!==true)
    return fail('E823_PROVIDER_DISPATCH_AND_SINGLE_WRITER_NOT_RELEASED');
  if(client?.kind!=='APPROVED_SERVER_OPENMARKET_MCP_CHART'||
    client?.authVerified!==true||client?.workspaceId!==WORKSPACE||
-   !Array.isArray(client?.scopes)||!client.scopes.includes('mcp:chart')||
-   client.scopes.includes('mcp:trade')||typeof client.agentId!=='string'||
+   (isMcpV2(release)?(!validMcpV2Evidence(client?.mcpEvidence,clock())||client.agentId!==client.mcpEvidence.agentId):
+    (!Array.isArray(client?.scopes)||!client.scopes.includes('mcp:chart')||client.scopes.includes('mcp:trade')))||typeof client.agentId!=='string'||
    client.agentId.length<8||!['show','list','add'].every(k=>typeof client[k]==='function'))
    return fail('VERIFIED_CLOUD_CHART_OAUTH_NOT_AVAILABLE');
  if(journal?.kind!=='PRODUCTION_ATOMIC_FENCED_DRAWING_JOURNAL'||
