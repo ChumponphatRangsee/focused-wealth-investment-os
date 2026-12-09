@@ -1,7 +1,8 @@
-// E8.41 server-only composition of the actual E836 transport and E840
-// native connection. UNRELEASED: no HTTP entrypoint or scheduler registration.
-// Do not create a native session or reserve an event until the independent
-// release contract is satisfied and a real receipt/COMMIT port is available.
+// E8.41 server-only native Writer/Verifier integration candidate.
+// No HTTP entrypoint, cron registration, fake provider binding, or implicit release.
+// A deployment must supply independently authenticated binding and a separately
+// controlled verifier transport; do NOT import the verifier DSN into the writer.
+// Never construct release, binding or verifier ports from a request body.
 import {createCloudChartAddTransport} from './e836_cloud_chart_add_transport.mjs';
 import {openNativeJournal} from './e840_native_writer_connection.ts';
 import {createPinnedSidecarSource} from './live_source_reader.mjs';
@@ -12,6 +13,15 @@ type Binding={agentId:string;credentialId:string;scopes:string[];expiresAtMs:num
 type Provenance={engineSha:string;analysisId:string};
 type Release=Record<string,unknown>;
 type VerifyBinding=(token:string)=>Promise<Binding>;
+// Deployment-owned isolated RPC/IPC port, NOT a caller-provided receipt API.
+// The verifier independently checks its native role and provider readback before
+// invoking its separate E841 COMMIT connection. A local function that merely
+// echoes supplied claims is not an acceptable transport implementation.
+type IsolatedVerifier={
+ preflight:()=>Promise<{status:string,role:string,workspace_id:string}>;
+ commit:(observed:unknown)=>Promise<{ok:boolean,status:string,event_key:string,drawing_id:string,
+  confirmed_workspace_version:number,receipt_sha256:string}>;
+};
 const WORKSPACE='Bff6ymmQ';
 const blocked=(reason:string,extra:Record<string,unknown>={})=>Object.freeze({
  status:'BLOCKED',reason,workspace_id:WORKSPACE,...extra,
@@ -19,6 +29,7 @@ const blocked=(reason:string,extra:Record<string,unknown>={})=>Object.freeze({
  auto_trade:false,portfolio_mutation:false,automatic_retry:false,
  shadow_automation:'OFF',capital_lineage_production_activation:'BLOCKED'
 });
+const uncertain=(reason:string)=>Object.freeze({ok:false,status:'STOP_FOR_REVIEW',reason});
 function fullRelease(r:Release|undefined){
  return r?.writer_enabled===true&&r.user_chart_write_approval===true&&
    r.release_gate_passed===true&&r.scope==='FWIOS_BTC_BOS_CHOCH_ADD_ONLY'&&
@@ -29,23 +40,31 @@ function fullRelease(r:Release|undefined){
 }
 function validBinding(b:Binding){
  return typeof b?.agentId==='string'&&/^[A-Za-z0-9_.:@-]{8,128}$/.test(b.agentId)&&
-   typeof b.credentialId==='string'&&b.credentialId.length>=8&&
+   typeof b?.credentialId==='string'&&/^[A-Za-z0-9_.:@-]{8,128}$/.test(b.credentialId)&&
    Array.isArray(b.scopes)&&b.scopes.includes('mcp:read')&&b.scopes.includes('mcp:chart')&&
    !b.scopes.includes('mcp:trade')&&Number.isSafeInteger(b.expiresAtMs)&&
    b.expiresAtMs>Date.now()+30000;
 }
-// Internal wiring only. This does not grant released port identities.
-// The callback must originate from provider-authoritative verification
-// in trusted deployment code, never a caller-supplied object or tools/list.
-// This helper is not exported; it cannot be used as a public writer API.
-async function connectPartialPorts({token,verifyBinding,provenance}:{
- token:string;verifyBinding:VerifyBinding;provenance:Provenance
+const sha256=async(raw:string)=>Array.from(new Uint8Array(await crypto.subtle.digest(
+ 'SHA-256',new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,'0')).join('');
+// All labels consumed by the original guarded Writer are assigned only after
+// the existing release gate, authoritative provider resolver, native Writer
+// preflight and independently controlled Verifier preflight have succeeded.
+// This composition is not itself evidence that those dependencies exist.
+async function connectReleasedPorts({token,verifyBinding,verifier,provenance,release}:{
+ token:string;verifyBinding:VerifyBinding;verifier:IsolatedVerifier;
+ provenance:Provenance;release:Release
 }){
+ if(!fullRelease(release))throw Error('EXISTING_RELEASE_CONTRACT_NOT_SATISFIED');
  const binding=await verifyBinding(token);
  if(!validBinding(binding))throw Error('PROVIDER_BINDING_UNVERIFIED');
+ const v=await verifier.preflight();
+ if(v?.status!=='NATIVE_VERIFIER_READY'||v.role!=='fwios_chart_receipt_verifier'||
+    v.workspace_id!==WORKSPACE)throw Error('ISOLATED_VERIFIER_PREFLIGHT_UNVERIFIED');
  const native=await openNativeJournal({...provenance,agentId:binding.agentId});
  try{
-   const chart=createCloudChartAddTransport({
+   let observed:any=null,permit:any=null,commitAttempted=false;
+   const transport=createCloudChartAddTransport({
      token,
      verifyBinding:async(presented:string)=>{
        if(presented!==token)throw Error('TOKEN_BINDING_MISMATCH');
@@ -55,42 +74,114 @@ async function connectPartialPorts({token,verifyBinding,provenance}:{
          throw Error('PROVIDER_BINDING_CHANGED');
        return current;
      },
-     authorizeDispatch:native.journal.consumeDispatch
+     authorizeDispatch:(input:any)=>{
+       if(permit)throw Error('DISPATCH_ALREADY_CONSUMED');
+       permit=native.journal.consumeDispatch(input);
+       return permit;
+     }
    });
-   return {chart,journal:native.journal,close:native.close};
+   const chart=Object.freeze({
+     kind:'APPROVED_SERVER_OPENMARKET_MCP_CHART',
+     authVerified:true,workspaceId:WORKSPACE,agentId:binding.agentId,
+     scopes:Object.freeze([...binding.scopes]),
+     show:transport.show,list:transport.list,
+     async add(action:any){
+       if(observed)throw Error('ADD_ALREADY_OBSERVED_NO_RETRY');
+       const out=await transport.add(action);
+       const r=out?.receipt;
+       if(!permit||out?.status!=='PROVIDER_ACK_AND_READBACK_OBSERVED'||
+          out.provider_readback_verified!==true||out.production_commit_allowed!==false||
+          !r||r.workspace_id!==WORKSPACE||r.event_key!==permit.eventKey||
+          r.action_sha256!==permit.hash||r.fence!==permit.fence||
+          r.expected_version!==permit.expectedWorkspaceVersion||r.agent_id!==binding.agentId||
+          r.credential_id!==binding.credentialId||r.drawing_id!==out.drawingId||
+          r.acknowledged_version!==out.version||r.observed_version!==out.version)
+         throw Error('OBSERVED_ACK_NOT_BOUND_TO_DISPATCH');
+       // Snapshot exact bytes; never accept an external receipt in this port.
+       observed=JSON.parse(JSON.stringify(out));
+       return Object.freeze({ok:true,drawingId:out.drawingId,version:out.version});
+     }
+   });
+   const j=native.journal;
+   const journal=Object.freeze({
+     kind:'PRODUCTION_ATOMIC_FENCED_DRAWING_JOURNAL',
+     durable:true,atomicUniqueClaim:true,fenceEnforcedByWriter:true,
+     readStatus:j.readStatus,reserve:j.reserve,holdPending:j.holdPending,
+     markDispatched:j.markDispatched,markUnknown:j.markUnknown,markAborted:j.markAborted,
+     async markCommitted({key,fenceToken,drawingId,workspaceVersion}:any){
+       if(commitAttempted||!observed||!permit)return uncertain('VERIFIER_RECEIPT_MISSING_OR_USED');
+       commitAttempted=true;
+       const r=observed.receipt;
+       if(key!==r.event_key||key!==permit.eventKey||fenceToken!=='fence:'+permit.fence.padStart(16,'0')||
+          drawingId!==r.drawing_id||workspaceVersion!==r.observed_version||
+          Date.now()-r.observed_at_ms>30000||r.observed_at_ms>Date.now())
+         return uncertain('VERIFIER_COMMIT_INTENT_MISMATCH_OR_STALE');
+       try{
+         const hash=await sha256(JSON.stringify(r));
+         const ack=await verifier.commit(observed);
+         if(ack?.ok!==true||ack.status!=='COMMITTED'||ack.event_key!==key||
+            ack.drawing_id!==drawingId||ack.confirmed_workspace_version!==workspaceVersion||
+            ack.receipt_sha256!==hash)return uncertain('DURABLE_COMMIT_ACK_UNVERIFIED');
+         const state=await j.readStatus({scope:WORKSPACE});
+         if(state.status!=='CLEAR'||state.lease_state!=='IDLE'||state.unresolved_count!==0||
+            state.active_event_key!==null)return uncertain('POST_COMMIT_JOURNAL_UNVERIFIED');
+         return Object.freeze({ok:true,status:'COMMITTED'});
+       }catch{return uncertain('DURABLE_COMMIT_UNCERTAIN_NO_RETRY')}
+     }
+   });
+   return {chart,journal,close:native.close};
  }catch{
    await native.close().catch(()=>{});
-   throw Error('PARTIAL_PORT_CONNECTION_FAILED');
+   throw Error('NATIVE_PORT_CONNECTION_FAILED');
  }
 }
-// The currently deployed E839 SQL API has no COMMIT handler, E840 is
-// intentionally PARTIAL_UNRELEASED and E836 can return observed ACK/readback evidence, not COMMIT authorization.
-// This module must never pretend these are approved writer ports. A future
-// release has to implement a real provider-authenticated receipt verifier,
-// durable COMMIT adapter and trusted release record before invoking the
-// existing guarded writer. No configuration flag can bypass that fact.
+// Called by trusted deployment code only. The current Production runtime has
+// no isolated verifier transport or authoritative binding resolver registered.
+// Preserve the effective release contract until a valid revision is adopted.
 export async function runE841NativeWriterCandidate({
- sourceJwt,probeToken,chartToken,release
+ sourceJwt,probeToken,chartToken,release,verifyBinding,verifier,engineSha
 }:{
- sourceJwt:string;probeToken:string;chartToken:string;release?:Release
+ sourceJwt:string;probeToken:string;chartToken:string;release?:Release;
+ verifyBinding?:VerifyBinding;verifier?:IsolatedVerifier;engineSha?:string
 }){
+ let ports:Awaited<ReturnType<typeof connectReleasedPorts>>|undefined;
  try{
-   const source=createPinnedSidecarSource({sourceJwt,probeToken});
+   const pinned=createPinnedSidecarSource({sourceJwt,probeToken});
    const chart=createCloudChartReadOnly({token:chartToken});
-   // The existing validator fetches the actual closed-candle source and
-   // independently reads the workspace. Never accept supplied proposals.
+   // Pin one actual source response within this invocation so that the
+   // immutable journal analysis ID cannot silently change between preflight
+   // and the existing guarded writer's independent chart recheck.
+   let sourceReply:ReturnType<typeof pinned.call>|undefined;
+   const source=Object.freeze({...pinned,call:(q:any)=>{
+     if(q?.manual_context!=='volume_atr_structure'||q?.assets?.length!==1||
+        q.assets[0]!=='BTC'||Object.keys(q).length!==2)throw Error('SOURCE_SCOPE_INVALID');
+     return sourceReply??(sourceReply=pinned.call(q));
+   }});
    const plan=await runFullLoopCandidate({source,chart});
    if(plan.status==='NOOP')return Object.freeze({...plan,
      writer_enabled:false,automatic_drawing:false,chart_mutation:false});
    if(plan.status!=='READY_BUT_WRITER_DISABLED')return blocked('LIVE_PLAN_NOT_ELIGIBLE');
-   if(!fullRelease(release))return blocked('EXISTING_RELEASE_CONTRACT_NOT_SATISFIED',{
-     source_analysis_id:plan.source_analysis_id,workspace_version:plan.workspace_version
-   });
-   // Intentional hard block. connectPartialPorts is defined above to make the
-   // adapter wiring concrete, but is NOT called while COMMIT is absent.
-   // Do not open DSN, claim a lease, call ADD, or pass false release proofs.
-   return blocked('DURABLE_COMMIT_AND_PROVIDER_BINDING_NOT_RELEASED',{
-     source_analysis_id:plan.source_analysis_id,workspace_version:plan.workspace_version
-   });
- }catch{return blocked('RUNTIME_PREFLIGHT_FAILED_NO_RETRY');}
+   const evidence={source_analysis_id:plan.source_analysis_id,workspace_version:plan.workspace_version};
+   if(!fullRelease(release))return blocked('EXISTING_RELEASE_CONTRACT_NOT_SATISFIED',evidence);
+   if(typeof verifyBinding!=='function'||typeof verifier?.preflight!=='function'||
+      typeof verifier?.commit!=='function')return blocked('INDEPENDENT_PROVIDER_OR_VERIFIER_TRANSPORT_UNAVAILABLE',evidence);
+   // Engine pin must come from the independently reviewed trusted deployment,
+   // not from HTTP input, the current GitHub head or an invented SHA.
+   if(typeof engineSha!=='string'||!/^[0-9a-f]{40}$/.test(engineSha)||
+      typeof plan.source_analysis_id!=='string'||
+      !/^ta-analysis-sha256-v1:[0-9a-f]{64}$/.test(plan.source_analysis_id))
+     return blocked('PINNED_ENGINE_OR_ANALYSIS_PROVENANCE_UNAVAILABLE',evidence);
+   ports=await connectReleasedPorts({token:chartToken,verifyBinding,verifier,
+     provenance:{engineSha,analysisId:plan.source_analysis_id},release:release!});
+   // Existing writer still owns release, current chart recheck, one ADD,
+   // fenced dispatch and ambiguity quarantine; only the real receipt bridge
+   // replaces the former hard-coded COMMIT-unavailable path.
+   return await runFullLoopCandidate({source,chart:ports.chart,journal:ports.journal,release});
+ }catch{
+   // Once a port is constructed, an unexpected failure cannot prove that
+   // there was no side effect. Do not advertise a clean NOOP or retry.
+   if(ports)return Object.freeze({...blocked('NATIVE_LOOP_OUTCOME_UNCERTAIN_NO_RETRY'),
+     status:'STOP_FOR_REVIEW',chart_mutation:null,journal_review_required:true});
+   return blocked('RUNTIME_PREFLIGHT_FAILED_NO_RETRY');
+ }finally{if(ports)await ports.close().catch(()=>{})}
 }
