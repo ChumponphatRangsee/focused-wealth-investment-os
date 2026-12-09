@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {executeBoundedOnce,WRITER_VERSION} from './writer.mjs';
+import {executeBoundedOnce,WRITER_VERSION,releaseVerificationAllowed} from './writer.mjs';
 import {fixtures,NOW} from './plan_test.mjs';
 const clock=()=>NOW;
 const release=()=>({writer_enabled:true,user_chart_write_approval:true,release_gate_passed:true,
@@ -233,4 +233,26 @@ test('E8.25 unknown post-provider journal is not falsely confirmed if write fail
  assert.equal(r.outcome_phase,'AFTER_PROVIDER_CALL');
  assert.equal(r.unknown_journal_verified,false);
  assert.equal(e.calls.add,1);assert.equal(e.calls.unknown,1);
+});
+
+test('MVP explicit deferred signoffs do not fabricate legacy PASS',()=>{
+ const legacy={concurrency_verified:true,recovery_verified:true};
+ assert.equal(releaseVerificationAllowed(legacy),true);
+ const mvp={release_profile:'SIMPLIFIED_MVP_V1',mvp_release_adopted:true,
+  concurrency_status:'DEFERRED_NOT_VERIFIED',recovery_status:'DEFERRED_NOT_VERIFIED',
+  extended_testing_status:'DEFERRED_NOT_VERIFIED'};
+ assert.equal(releaseVerificationAllowed(mvp),true);
+ assert.equal(releaseVerificationAllowed({...mvp,mvp_release_adopted:false}),false);
+ assert.equal(releaseVerificationAllowed({...mvp,recovery_status:undefined}),false);
+ assert.equal(releaseVerificationAllowed({...legacy,...mvp,mvp_release_adopted:false}),false);
+});
+test('MVP deferral never bypasses provider chart-only authorization',async()=>{
+ const e=env();
+ delete e.release.concurrency_verified;delete e.release.recovery_verified;
+ Object.assign(e.release,{release_profile:'SIMPLIFIED_MVP_V1',mvp_release_adopted:true,
+  concurrency_status:'DEFERRED_NOT_VERIFIED',recovery_status:'DEFERRED_NOT_VERIFIED',
+  extended_testing_status:'DEFERRED_NOT_VERIFIED',trade_scope_excluded_verified:false});
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'BLOCKED');
+ assert.equal(e.calls.reserve,0);assert.equal(e.calls.add,0);
 });
