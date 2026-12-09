@@ -31,6 +31,7 @@ function env(){
   async reserve({key}){calls.reserve++;if(claimed.has(key))return {acquired:false,status:'COMMITTED'};
    claimed.add(key);return {acquired:true,fenceToken:'fence:abcdefghijklmnop',leaseUntilMs:NOW+120000};},
   async holdPending(){calls.hold++;return {ok:true,status:'PENDING'};},
+  async readStatus(){return {workspace_id:'Bff6ymmQ',status:'CLEAR',unresolved_count:0,lease_state:'IDLE',active_event_key:null};},
   async markDispatched({fenceToken}){calls.dispatch++;return {ok:true,status:'DISPATCHED',fenceToken};},
   async markUnknown(){calls.unknown++;return {ok:true};},
   async markCommitted(){calls.commit++;return {ok:true};},
