@@ -5,7 +5,7 @@ authenticated by the operator. No credentials or scheduling are supplied.
 from copy import deepcopy
 from dataclasses import dataclass
 from decimal import Decimal
-from hashlib import sha1
+from hashlib import sha1, sha256
 import json
 from pathlib import Path
 
@@ -152,16 +152,22 @@ def _formulas(grid, row):
 
 
 def run_copy_normalization(port, *, source_id, executed_at=None, timestamp_evidence=None,
-                           fx_lookup=None, apply=False):
+                           fx_lookup=None, apply=False, journal=None):
     """Default dry-run; explicit apply performs ONE batch; ambiguity => quarantine.
     No blind retry/rollback: timeout is followed by a read-only investigation.
     The caller must resolve UNKNOWN manually before any new write.
-    No durable quarantine store is supplied; repeated calls are not a recovery protocol.
+    Apply requires the same private local journal across invocations.
     Client-side preflight is not server-side CAS.
     """
     attempted = 0
     row = None
     try:
+        if apply is True:
+            from .normalization_journal import LocalCopyJournal
+            if not isinstance(journal, LocalCopyJournal):
+                return Receipt("STOP_FOR_REVIEW", "DURABLE_LOCAL_JOURNAL_REQUIRED")
+            if journal.pending() is not None:
+                return Receipt("STOP_FOR_REVIEW", "UNRESOLVED_DISPATCH_HOLD")
         title, grid = port.snapshot()
         matrix = tuple(tuple(_value(c) for c in cells) for cells in grid)
         plan = prepare_normalization(spreadsheet_id=COPY_ID, workbook_title=title,
@@ -184,6 +190,8 @@ def run_copy_normalization(port, *, source_id, executed_at=None, timestamp_evide
         title2, grid2 = port.snapshot()
         if title2 != title or _canonical(grid2) != _canonical(grid):
             raise ValueError("STALE_PREIMAGE_NO_WRITE")
+        fingerprint = sha256(_canonical([COPY_ID, title, row, source_id, str(rate), proof, protected]).encode()).hexdigest()
+        token = journal.reserve(fingerprint)
         attempted = 1
         ack = True
         try:
@@ -202,6 +210,7 @@ def run_copy_normalization(port, *, source_id, executed_at=None, timestamp_evide
                  and _value(cells[25]) == expected_status
                  and abs(number(_value(cells[23]))-plan.price_usd) <= Decimal("0.0001"))
         if ack and match:
+            journal.verify(token, fingerprint)
             return Receipt("COPY_WRITTEN_VERIFIED", "READBACK_MATCH", row, plan.price_usd, attempted)
         return Receipt("WRITE_OUTCOME_UNKNOWN", "ACK_OR_READBACK_UNVERIFIED; NO_RETRY", row, plan.price_usd, attempted)
     except Exception:
