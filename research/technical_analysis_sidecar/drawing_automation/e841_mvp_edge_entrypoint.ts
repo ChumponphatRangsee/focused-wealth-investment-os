@@ -9,11 +9,11 @@
 // No tables, Postgres functions, Cron or market price writes.
 import postgres from 'npm:postgres@3.4.3';
 import {runE841SingleRuntime} from './e841_native_writer_runtime.ts';
-import {readProductionLifecycle} from './e837_live_lifecycle.mjs';
+import {readProductionLifecycle} from '../live_automation/e837_live_lifecycle.mjs';
 import {
   RUNNER_VERSION,UPSTREAM,TOKEN_VAULT_NAME,GATEWAY_VAULT_NAME,validBody,jwtShape,
   timingSafeEqual,block,summarizeUpstream,MAX_UPSTREAM_BYTES
-} from './e820_runner_core.mjs';
+} from '../live_automation/e820_runner_core.mjs';
 
 const dbUrl=Deno.env.get('SUPABASE_DB_URL');
 const db=dbUrl?postgres(dbUrl,{prepare:false,max:1}):null;
