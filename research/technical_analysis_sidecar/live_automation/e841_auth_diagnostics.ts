@@ -68,18 +68,57 @@ async function provider(){
   }throw Error('DISCOVERY_INCOMPLETE');
  }catch(e){const m=e instanceof Error?e.message:'';return {status:'AUTH_PROBE_FAILED',phase,reason:/^(MCP_[A-Z0-9_]+|TOOL_[A-Z0-9_]+|CURSOR_INVALID|DISCOVERY_INCOMPLETE|SESSION_INVALID)$/.test(m)?m:'TRANSPORT_OR_PARSE_ERROR'}}
 }
+// Report fixed error categories only; do not serialize error objects or DSNs.
+function classifyNative(e:unknown){
+ const x=e as {code?:string;name?:string;message?:string};
+ const c=x?.code;
+ if(typeof c==='string'&&['28000','28P01','42501','53300','57P03','CONNECT_TIMEOUT','ETIMEDOUT','ENETUNREACH','EHOSTUNREACH','ECONNREFUSED','ENOTFOUND','EAI_AGAIN','SELF_SIGNED_CERT_IN_CHAIN','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID'].includes(c))return c;
+ if(x?.name==='URIError')return 'URI_DECODE_ERROR';
+ if(x?.name==='TypeError')return 'CLIENT_TYPE_ERROR';
+ const m=typeof x?.message==='string'?x.message:'';
+ if(/certificate|\bTLS\b|\bSSL\b/i.test(m))return 'TLS_ERROR';
+ if(/timeout|timed out/i.test(m))return 'CONNECTION_TIMEOUT';
+ if(/network|unreachable|connection refused/i.test(m))return 'NETWORK_ERROR';
+ return 'UNCLASSIFIED';
+}
 async function native(env:string,role:string){
  const dsn=Deno.env.get(env);
  if(!dsn)return {status:'DSN_UNPROVISIONED'};
  let url:URL;try{url=new URL(dsn)}catch{return {status:'DSN_INVALID'}}
  if(!['postgres:','postgresql:'].includes(url.protocol)||url.hostname!=='db.ysjbmeukwbfnxnwqchuq.supabase.co'||url.port!=='5432'||url.username!==role||url.pathname!=='/postgres'||!url.password||url.search||url.hash)return {status:'DSN_SCOPE_INVALID'};
- let sql;
- try{
-  sql=postgres(dsn,{max:1,prepare:false,connect_timeout:5,idle_timeout:5,ssl:{rejectUnauthorized:true},connection:{statement_timeout:5000}});
-  const rows=await sql.unsafe('select current_user::text as role,session_user::text as login,current_database() as db');
-  return {status:rows.length===1&&rows[0].role===role&&rows[0].login===role&&rows[0].db==='postgres'?'NATIVE_LOGIN_VERIFIED':'NATIVE_IDENTITY_MISMATCH'};
- }catch(e){const c=(e as {code?:string})?.code;return {status:'NATIVE_LOGIN_FAILED',error_code:typeof c==='string'&&['28000','28P01','42501','53300','57P03','CONNECT_TIMEOUT','ETIMEDOUT','ENETUNREACH','EHOSTUNREACH','ECONNREFUSED','ENOTFOUND','EAI_AGAIN','SELF_SIGNED_CERT_IN_CHAIN','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID'].includes(c)?c:'UNCLASSIFIED'};}
- finally{if(sql)await sql.end({timeout:5}).catch(()=>{})}
+ // A URL parser may accept a bare percent even though postgres.js cannot
+ // decode it. Inspect the exact original authority without exposing it.
+ const prefix=url.protocol+'//'+role+':',suffix='@'+url.hostname+':5432/postgres';
+ if(!dsn.startsWith(prefix)||!dsn.endsWith(suffix))return {status:'DSN_CANONICAL_SHAPE_REQUIRED'};
+ const literal=dsn.slice(prefix.length,dsn.length-suffix.length);
+ let decoded:string|undefined;
+ try{decoded=decodeURIComponent(url.password)}catch{/* malformed percent */}
+ const flags={uri_decode_valid:decoded!==undefined,literal_differs_from_decoded:decoded!==undefined&&literal!==decoded};
+ if(decoded!==undefined&&decoded.length===0)return {status:'DSN_PASSWORD_EMPTY',...flags};
+ async function attempt(password:string){
+  let sql;
+  try{
+   sql=postgres({host:url.hostname,port:5432,database:'postgres',username:role,password,
+    max:1,prepare:false,connect_timeout:5,idle_timeout:5,ssl:{rejectUnauthorized:true},connection:{statement_timeout:5000}});
+   const rows=await sql.unsafe("select current_user::text as role,session_user::text as login,current_database() as db, (select ssl from pg_stat_ssl where pid=pg_backend_pid()) as tls");
+   const ok=rows.length===1&&rows[0].role===role&&rows[0].login===role&&rows[0].db==='postgres'&&rows[0].tls===true;
+   return {status:ok?'NATIVE_LOGIN_VERIFIED':'NATIVE_IDENTITY_OR_TLS_MISMATCH',error_code:null};
+  }catch(e){return {status:'NATIVE_LOGIN_FAILED',error_code:classifyNative(e)};}
+  finally{if(sql)await sql.end({timeout:5}).catch(()=>{})}
+ }
+ // Standard URI interpretation first. If the only ambiguity is percent
+ // encoding, a single literal interpretation is a bounded diagnostic;
+ // no mutation and no password guessing/rotation. Never echo either value.
+ if(decoded===undefined){
+  if(literal.length<1)return {status:'DSN_PASSWORD_EMPTY',...flags};
+  const result=await attempt(literal);
+  return {...result,...flags,password_interpretation:'LITERAL_MALFORMED_URI'};
+ }
+ const standard=await attempt(decoded);
+ if(standard.status==='NATIVE_LOGIN_VERIFIED'||standard.error_code!=='28P01'||literal===decoded)
+  return {...standard,...flags,password_interpretation:'URI_DECODED'};
+ const second=await attempt(literal);
+ return {...second,...flags,password_interpretation:'LITERAL_AFTER_URI_AUTH_FAILURE',standard_error_code:standard.error_code};
 }
 export async function runAuthDiagnostics(){
  const [openmarket,writer,verifier]=await Promise.all([provider(),native('FWIOS_E840_NATIVE_WRITER_DSN','fwios_chart_writer'),native('FWIOS_E841_NATIVE_VERIFIER_DSN','fwios_chart_receipt_verifier')]);
