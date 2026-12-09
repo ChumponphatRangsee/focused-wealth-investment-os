@@ -1,19 +1,21 @@
 // E8.41 server-only native Writer/Verifier integration candidate.
 // No HTTP entrypoint, cron registration, fake provider binding, or implicit release.
-// A deployment must supply independently authenticated binding and a separately
-// controlled verifier transport; do NOT import the verifier DSN into the writer.
+// A deployment must supply independently authenticated provider binding.
+// The MVP composes both restricted DB roles in one server runtime; no receipt HTTP API.
 // Never construct release, binding or verifier ports from a request body.
 import {createCloudChartAddTransport} from './e836_cloud_chart_add_transport.mjs';
 import {openNativeJournal} from './e840_native_writer_connection.ts';
 import {createPinnedSidecarSource} from './live_source_reader.mjs';
 import {runFullLoopCandidate} from './full_loop.mjs';
 import {createCloudChartReadOnly} from './cloud_chart_reader.mjs';
+import {releaseVerificationAllowed} from './writer.mjs';
+import {preflightNativeVerifier,commitObservedReceipt} from './e841_native_verifier_connection.mjs';
 
 type Binding={agentId:string;credentialId:string;scopes:string[];expiresAtMs:number};
 type Provenance={engineSha:string;analysisId:string};
 type Release=Record<string,unknown>;
 type VerifyBinding=(token:string)=>Promise<Binding>;
-// Deployment-owned isolated RPC/IPC port, NOT a caller-provided receipt API.
+// Deployment-owned verifier port, NOT a caller-provided receipt API.
 // The verifier independently checks its native role and provider readback before
 // invoking its separate E841 COMMIT connection. A local function that merely
 // echoes supplied claims is not an acceptable transport implementation.
@@ -33,7 +35,7 @@ const uncertain=(reason:string)=>Object.freeze({ok:false,status:'STOP_FOR_REVIEW
 function fullRelease(r:Release|undefined){
  return r?.writer_enabled===true&&r.user_chart_write_approval===true&&
    r.release_gate_passed===true&&r.scope==='FWIOS_BTC_BOS_CHOCH_ADD_ONLY'&&
-   r.workspace_id===WORKSPACE&&r.concurrency_verified===true&&r.recovery_verified===true&&
+   r.workspace_id===WORKSPACE&&releaseVerificationAllowed(r)&&
    r.provider_scope_binding_verified===true&&r.cloud_agent_identity_verified===true&&
    r.trade_scope_excluded_verified===true&&r.durable_dispatch_barrier_verified===true&&
    r.single_writer_release_approved===true;
@@ -136,8 +138,8 @@ async function connectReleasedPorts({token,verifyBinding,verifier,provenance,rel
    throw Error('NATIVE_PORT_CONNECTION_FAILED');
  }
 }
-// Called by trusted deployment code only. The current Production runtime has
-// no isolated verifier transport or authoritative binding resolver registered.
+// Called by trusted deployment code only. Production has no authoritative
+// binding resolver registered. Legacy injection remains available.
 // Preserve the effective release contract until a valid revision is adopted.
 export async function runE841NativeWriterCandidate({
  sourceJwt,probeToken,chartToken,release,verifyBinding,verifier,engineSha
@@ -185,4 +187,25 @@ export async function runE841NativeWriterCandidate({
      status:'STOP_FOR_REVIEW',chart_mutation:null,journal_review_required:true});
    return blocked('RUNTIME_PREFLIGHT_FAILED_NO_RETRY');
  }finally{if(ports)await ports.close().catch(()=>{})}
+}
+
+// Simplified MVP composition: one invocation, two distinct native DB roles.
+// The verifier opens its own authenticated provider readback and COMMIT session.
+// Binding must still come from actual provider-authoritative server code.
+// No new Edge entrypoint, cron, credential creation, or automatic activation.
+export async function runE841SingleRuntime({
+ sourceJwt,probeToken,chartToken,release,verifyBinding,engineSha
+}:{
+ sourceJwt:string;probeToken:string;chartToken:string;release:Release;
+ verifyBinding:VerifyBinding;engineSha:string
+}){
+ if(release?.release_profile!=='SIMPLIFIED_MVP_V1'||!fullRelease(release))
+  return blocked('MVP_RELEASE_NOT_ADOPTED_OR_VERIFIED');
+ if(typeof verifyBinding!=='function'||chartToken!==Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN'))
+  return blocked('MVP_PROVIDER_BINDING_OR_TOKEN_UNAVAILABLE');
+ const verifier:IsolatedVerifier={
+  preflight:()=>preflightNativeVerifier({verifyBinding,release}) as ReturnType<IsolatedVerifier['preflight']>,
+  commit:(observed:unknown)=>commitObservedReceipt({observed,verifyBinding,release}) as ReturnType<IsolatedVerifier['commit']>
+ };
+ return runE841NativeWriterCandidate({sourceJwt,probeToken,chartToken,release,verifyBinding,verifier,engineSha});
 }
