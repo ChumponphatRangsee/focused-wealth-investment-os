@@ -2,7 +2,8 @@ name: FWIOS E8.29 G2 COPY-only durable journal and restart
 on:
   pull_request:
     paths:
-      - 'research/technical_analysis_sidecar/drawing_automation/e829_lab_*'
+      - 'research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal.sql'
+      - 'research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal_test.py'
       - 'research/technical_analysis_sidecar/drawing_automation/E8_17_PRIVATE_JOURNAL_STORAGE_FOUNDATION.sql'
       - '.github/workflows/fwios-e829-copy-journal.yml'
 permissions:
@@ -27,7 +28,7 @@ jobs:
           --health-retries=12
     env:
       E829_TEST_DATABASE_URL: postgresql://postgres:e829_ci_only@127.0.0.1:5432/e829_lab_ci
-      E829_RESTART_MARKER: ${{ runner.temp }}/e829-restart.json
+      E829_RESTART_MARKER: /tmp/e829-restart.json
     steps:
       - uses: actions/checkout@v4
         with:
