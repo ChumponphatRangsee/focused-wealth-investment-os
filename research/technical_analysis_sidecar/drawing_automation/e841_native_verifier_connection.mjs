@@ -9,6 +9,7 @@
 import postgres from 'npm:postgres@3.4.3';
 import {createCloudChartReadOnly} from './cloud_chart_reader.mjs';
 import {releaseVerificationAllowed} from './writer.mjs';
+import {isMcpV2,authReleaseAllowed,validBindingForRelease} from './mcp_v2_evidence.mjs';
 const W='Bff6ymmQ';
 const ROLE='fwios_chart_receipt_verifier';
 const fields=['kind','workspace_id','event_key','action_sha256','fence','credential_id','agent_id',
@@ -24,15 +25,11 @@ const fresh=r=>safe(r.observed_at_ms)&&r.observed_at_ms<=Date.now()&&Date.now()-
 function releaseOk(r){
  return r?.writer_enabled===true&&r.user_chart_write_approval===true&&
  r.release_gate_passed===true&&r.scope==='FWIOS_BTC_BOS_CHOCH_ADD_ONLY'&&r.workspace_id===W&&
- releaseVerificationAllowed(r)&&r.provider_scope_binding_verified===true&&
- r.cloud_agent_identity_verified===true&&r.trade_scope_excluded_verified===true&&
+ releaseVerificationAllowed(r)&&authReleaseAllowed(r)&&
  r.durable_dispatch_barrier_verified===true&&r.single_writer_release_approved===true;
 }
-function bindingOk(b,r){
- return id.test(b?.agentId??'')&&id.test(b?.credentialId??'')&&b.agentId===r.agent_id&&
- b.credentialId===r.credential_id&&Array.isArray(b.scopes)&&b.scopes.includes('mcp:read')&&
- b.scopes.includes('mcp:chart')&&!b.scopes.includes('mcp:trade')&&safe(b.expiresAtMs)&&
- b.expiresAtMs>Date.now()+30000;
+function bindingOk(b,r,release){
+ return validBindingForRelease(b,release)&&b.agentId===r.agent_id&&b.credentialId===r.credential_id;
 }
 function receiptOk(r){
  if(!shape(r,fields)||r.kind!=='OPENMARKET_AUTHENTICATED_ACK_READBACK_V1'||r.workspace_id!==W||
@@ -69,8 +66,8 @@ function readbackOk(w,l,r){
  ['color','lineWidth','lineStyle'].every(k=>matches[0].style?.[k]===r.style[k]);
 }
 async function nativeIdentity(sql){
- const a=await sql.unsafe('select current_user::text as role,session_user::text as login,current_database() as db');
- return a?.length===1&&a[0].role===ROLE&&a[0].login===ROLE&&a[0].db==='postgres';
+ const a=await sql.unsafe('select current_user::text as role,session_user::text as login,current_database() as db, (select ssl from pg_stat_ssl where pid=pg_backend_pid()) as tls');
+ return a?.length===1&&a[0].role===ROLE&&a[0].login===ROLE&&a[0].db==='postgres'&&a[0].tls===true;
 }
 function readVerifierDsn(){
  const dsn=Deno.env.get('FWIOS_E841_NATIVE_VERIFIER_DSN');
@@ -83,7 +80,7 @@ function readVerifierDsn(){
 }
 function openVerifierSql(dsn){
  return postgres(dsn,{max:1,prepare:false,connect_timeout:5,idle_timeout:10,
-    ssl:{rejectUnauthorized:true},connection:{statement_timeout:'5000',lock_timeout:'2000'}});
+    ssl:{rejectUnauthorized:true},connection:{statement_timeout:5000,lock_timeout:2000}});
 }
 // Preflight using the verifier's own restricted native connection before the
 // writer reserves or dispatches. No writes; never return credential values.
@@ -94,7 +91,7 @@ export async function preflightNativeVerifier({verifyBinding,release}={}){
   const token=Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'';
   if(token.length<20||token.length>8192)return stop('PROVIDER_TOKEN_UNAVAILABLE');
   const b=await verifyBinding(token);
-  if(!b||!bindingOk(b,{agent_id:b.agentId,credential_id:b.credentialId}))return stop('PROVIDER_BINDING_UNVERIFIED');
+  if(!b||!bindingOk(b,{agent_id:b.agentId,credential_id:b.credentialId},release))return stop('PROVIDER_BINDING_UNVERIFIED');
   sql=openVerifierSql(readVerifierDsn());
   if(!await nativeIdentity(sql))return stop('NATIVE_VERIFIER_IDENTITY_MISMATCH');
   const p=await sql.unsafe("select has_function_privilege(current_user,'fwios_chart_internal.e841_commit_observed_receipt(text,bigint,text)','EXECUTE') as can_commit, has_function_privilege(current_user,'fwios_chart_internal.e839_transition(text,text,text,bigint,bigint)','EXECUTE') as can_dispatch");
@@ -118,13 +115,14 @@ export async function commitObservedReceipt({observed,verifyBinding,release}={})
   if(!receiptOk(r)||observed.drawingId!==r.drawing_id||observed.version!==r.acknowledged_version)
    return stop('ACK_EVIDENCE_MISMATCH');
   const token=Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'';
-  if(token.length<20||token.length>8192||!bindingOk(await verifyBinding(token),r))
+  if(token.length<20||token.length>8192||!bindingOk(await verifyBinding(token),r,release))
    return stop('PROVIDER_BINDING_UNVERIFIED');
   const dsn=readVerifierDsn();
-  const chart=createCloudChartReadOnly({token});
+  const chart=createCloudChartReadOnly({token,mcpV2:isMcpV2(release)});
+  if(isMcpV2(release))await chart.observeIdentity();
   const [w,l]=await Promise.all([chart.show(W),chart.list(W)]);
   if(!readbackOk(w,l,r)||!fresh(r))return stop('INDEPENDENT_PROVIDER_READBACK_UNVERIFIED');
-  if(!bindingOk(await verifyBinding(token),r)||!fresh(r))return stop('PROVIDER_BINDING_CHANGED_OR_EXPIRED');
+  if(!bindingOk(await verifyBinding(token),r,release)||!fresh(r))return stop('PROVIDER_BINDING_CHANGED_OR_EXPIRED');
   sql=openVerifierSql(dsn);
   if(!await nativeIdentity(sql)||!fresh(r))return stop('NATIVE_VERIFIER_IDENTITY_OR_RECEIPT_STALE');
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))),
