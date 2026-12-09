@@ -64,7 +64,7 @@ async function connectPartialPorts({token,verifyBinding,provenance}:{
  }
 }
 // The currently deployed E839 SQL API has no COMMIT handler, E840 is
-// intentionally PARTIAL_UNRELEASED and E836 returns PROVIDER_ACK_ONLY.
+// intentionally PARTIAL_UNRELEASED and E836 can return observed ACK/readback evidence, not COMMIT authorization.
 // This module must never pretend these are approved writer ports. A future
 // release has to implement a real provider-authenticated receipt verifier,
 // durable COMMIT adapter and trusted release record before invoking the
@@ -89,7 +89,7 @@ export async function runE841NativeWriterCandidate({
    // Intentional hard block. connectPartialPorts is defined above to make the
    // adapter wiring concrete, but is NOT called while COMMIT is absent.
    // Do not open DSN, claim a lease, call ADD, or pass false release proofs.
-   return blocked('PROVIDER_RECEIPT_AND_DURABLE_COMMIT_NOT_IMPLEMENTED',{
+   return blocked('DURABLE_COMMIT_AND_PROVIDER_BINDING_NOT_RELEASED',{
      source_analysis_id:plan.source_analysis_id,workspace_version:plan.workspace_version
    });
  }catch{return blocked('RUNTIME_PREFLIGHT_FAILED_NO_RETRY');}
