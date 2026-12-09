@@ -99,7 +99,7 @@ export function createNativeJournalTransport({sql,agentId,engineSha,analysisId}=
      if(op==='DISPATCH'){
        if(v.lease_until_ms<=Date.now()+15000)return unavailable('DISPATCH_LEASE_TOO_SHORT');
        dispatchPermit={status:'ADD_DISPATCHED',workspaceId:W,eventKey:c.key,
-         fence:c.fence,leaseUntilMs:v.lease_until_ms,hash:c.hash};
+         fence:c.fence,leaseUntilMs:v.lease_until_ms,hash:c.hash,expectedWorkspaceVersion:c.version};
      }
      return {ok:true,status:op==='DISPATCH'?'DISPATCHED':target,fenceToken:token(c.fence)};
    });
