@@ -1,9 +1,9 @@
 import unittest
 from dataclasses import replace
 from decimal import Decimal
-from capital_lineage.copy_only_e2e import TRANSACTION_HEADERS, _table
+from capital_lineage.copy_only_e2e import TRANSACTION_HEADERS, CopySheetTables, _table
 from capital_lineage.transaction_normalization import (
-    COPY_ID, PROD_ID, EXTRA, prepare_normalization, split_rows,
+    COPY_ID, PROD_ID, EXTRA, prepare_normalization, split_rows, prepare_dime_with_normalization,
 )
 
 HEADER = TRANSACTION_HEADERS + EXTRA
@@ -152,6 +152,31 @@ class CurrencyIntakeTests(unittest.TestCase):
         def broken(t):
             raise RuntimeError("offline")
         self.assertEqual(self.plan(fx_lookup=broken).status, "STOP_FOR_REVIEW")
+
+    def test_dime_wrapper_separates_pending_broker_and_reporting(self):
+        tables = CopySheetTables((HEADER, trade()), (), (), (), "fixture")
+        reporting, shadow = prepare_dime_with_normalization(
+            spreadsheet_id=COPY_ID,
+            workbook_title="Capital Lineage COPY-ONLY fixture",
+            tables=tables, image_bytes=b"\x89PNG\r\n\x1a\n", image_mime="image/png",
+            source_id="SRC-0032", account="Best", broker_account_id="fixture",
+            executed_at=TIME, timestamp_evidence="fixture", fx_lookup=lambda _: PROOF,
+        )
+        self.assertEqual(reporting.status, "COPY_REPORTING_READY")
+        self.assertEqual(shadow.status, "SHADOW_UPDATE_PENDING")
+        self.assertFalse(shadow.production_write_allowed)
+        self.assertEqual(tables.transactions[0], HEADER)
+
+    def test_dime_wrapper_rejects_production(self):
+        reporting, shadow = prepare_dime_with_normalization(
+            spreadsheet_id=PROD_ID,
+            workbook_title="Capital Lineage COPY-ONLY fixture",
+            tables=CopySheetTables((HEADER, trade()), (), (), (), "fixture"),
+            image_bytes=b"", image_mime="image/png",
+            source_id="SRC-0032", account="Best", broker_account_id="fixture",
+        )
+        self.assertEqual(reporting.status, "STOP_FOR_REVIEW")
+        self.assertIsNone(shadow)
 
 
 if __name__ == "__main__":
