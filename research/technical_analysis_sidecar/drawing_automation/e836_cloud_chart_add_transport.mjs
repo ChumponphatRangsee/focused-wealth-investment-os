@@ -117,7 +117,9 @@ function confirmReadback({before,after,listing,response,action,binding,permit}){
  });
 }
 
-/** Server-owned configuration only; not a public request interface. */
+/** Server-owned configuration only; not a public request interface.
+ * @param {{token?:string,requestFetch?:typeof fetch,verifyBinding?:(token:string)=>Promise<any>,authorizeDispatch?:(input:any)=>any,release?:Record<string,unknown>}} [options]
+ */
 export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBinding,authorizeDispatch,release}={}){
  if(typeof token!=='string'||token.length<20||token.length>8192||
     typeof requestFetch!=='function'||typeof verifyBinding!=='function'||typeof authorizeDispatch!=='function')codeError('SERVER_OPENMARKET_TOKEN_UNAVAILABLE');
