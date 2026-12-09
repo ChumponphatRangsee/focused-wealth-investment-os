@@ -34,6 +34,7 @@ export function validBindingForRelease(e,r,now=Date.now()){
 const sha256=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),x=>x.toString(16).padStart(2,'0')).join('');
 // A trusted deployment pin is independent of the presented secret; never
 // derive an expected value from the same input. This returns no raw token.
+/** @param {{expectedFingerprint?:string,requestFetch?:typeof fetch}} [options] */
 export function createMcpV2Resolver({expectedFingerprint,requestFetch=fetch}={}){
  if(typeof expectedFingerprint!=='string'||!pinPattern.test(expectedFingerprint))throw Error('MCP_V2_REVIEWED_PIN_UNAVAILABLE');
  return async function verifyBinding(token){
