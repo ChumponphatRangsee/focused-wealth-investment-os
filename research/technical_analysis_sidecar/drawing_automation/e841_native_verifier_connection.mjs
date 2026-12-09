@@ -97,7 +97,8 @@ export async function preflightNativeVerifier({verifyBinding,release}={}){
   if(!await nativeIdentity(sql))return stop('NATIVE_VERIFIER_IDENTITY_MISMATCH');
   const p=await sql.unsafe("select has_function_privilege(current_user,'fwios_chart_internal.e841_commit_observed_receipt(text,bigint,text)','EXECUTE') as can_commit, has_function_privilege(current_user,'fwios_chart_internal.e839_transition(text,text,text,bigint,bigint)','EXECUTE') as can_dispatch");
   if(p?.length!==1||p[0].can_commit!==true||p[0].can_dispatch!==false)return stop('NATIVE_VERIFIER_PRIVILEGE_MISMATCH');
-  return Object.freeze({status:'NATIVE_VERIFIER_READY',role:ROLE,workspace_id:W});
+  return Object.freeze({status:'NATIVE_VERIFIER_READY',role:ROLE,workspace_id:W,
+    agent_id:b.agentId,credential_id:b.credentialId});
  }catch{return stop('NATIVE_VERIFIER_PREFLIGHT_FAILED_NO_RETRY')}
  finally{if(sql)await sql.end({timeout:5}).catch(()=>{})}
 }
