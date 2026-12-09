@@ -1,3 +1,4 @@
+import {isMcpV2,validMcpV2Evidence} from './mcp_v2_evidence.mjs';
 // E8.36 real MCP transport candidate. No runtime registration, no automatic release.
 // Binding and dispatch callbacks MUST be independent trusted server implementations.
 // Deliberately NOT an approved Writer port; no fabricated scope or receipt.
@@ -10,6 +11,15 @@ const isObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const namesSafe=a=>Array.isArray(a)&&a.length<=250&&a.every(x=>typeof x==='string'&&x.length<=160);
 const trading=n=>/(^|[_:/.-])(trade|order|broker|buy|sell|position)([_:/.-]|$)/i.test(n);
 const codeError=reason=>{throw Error(reason);};
+// A new provider metadata shape is not silently ignored: stop for review.
+// In the currently observed protocol these fields are absent; do not invent them.
+function checkV2Metadata(x){
+ const parts=[x,x?._meta,x?.auth,x?.authorization,x?.serverInfo].filter(isObject);
+ const keys=['credentialId','credential_id','tokenId','token_id','scopes','scope','expiresAtMs','expiresAt','expires_at','exp','revoked','revokedAt','revoked_at','active','agentId','agent_id'];
+ if(parts.some(p=>keys.some(k=>Object.hasOwn(p,k))))codeError('MCP_V2_PROVIDER_METADATA_CHANGED_REVIEW');
+}
+const V2_PEER='agent:e8b104a7-94d0-4370-9d2a-34e9da14b960';
+
 async function boundedText(response,maximum){
  const length=Number(response.headers?.get('content-length')||0);
  if(!Number.isFinite(length)||length>maximum)codeError('MCP_RESPONSE_TOO_LARGE');
@@ -108,14 +118,15 @@ function confirmReadback({before,after,listing,response,action,binding,permit}){
 }
 
 /** Server-owned configuration only; not a public request interface. */
-export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBinding,authorizeDispatch}={}){
+export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBinding,authorizeDispatch,release}={}){
  if(typeof token!=='string'||token.length<20||token.length>8192||
     typeof requestFetch!=='function'||typeof verifyBinding!=='function'||typeof authorizeDispatch!=='function')codeError('SERVER_OPENMARKET_TOKEN_UNAVAILABLE');
+ const mcpV2=isMcpV2(release);
  let requestId=1;let startup;let attempted=false;
  async function rpc(method,params,session){
    if(!['initialize','notifications/initialized','tools/list','tools/call'].includes(method))
      codeError('MCP_METHOD_BLOCKED');
-   if(method==='tools/call'&&!['chart_show','chart_drawing_list','chart_drawing_add'].includes(params?.name))
+   if(method==='tools/call'&&!['chart_show','chart_drawing_list','chart_drawing_add',...(mcpV2?['chart_status']:[])].includes(params?.name))
      codeError('MCP_TOOL_BLOCKED');
    const notify=method==='notifications/initialized';
    const id=requestId++;
@@ -145,6 +156,7 @@ export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBin
  async function initialize(){
    const r=await rpc('initialize',{protocolVersion:PROTOCOL,capabilities:{},
      clientInfo:{name:'fwios-e836-chart-add-transport',version:'1.0.0'}});
+   if(mcpV2)checkV2Metadata(r.data);
    const version=r.data.protocolVersion;
    if(typeof version!=='string'||!/^20\d{2}-\d\d-\d\d$/.test(version))
      codeError('MCP_PROTOCOL_UNEXPECTED');
@@ -152,7 +164,7 @@ export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBin
      codeError('MCP_SESSION_ID_INVALID');
    const s={protocolVersion:version,sessionId:r.sessionId};
    await rpc('notifications/initialized',undefined,s);
-   const tools=new Set();let cursor;let page=0;
+   const tools=new Set(),seenCursors=new Set();let cursor;let page=0;
    do{
      const t=(await rpc('tools/list',cursor?{cursor}:{},s)).data;
      if(!Array.isArray(t.tools)||t.tools.length>250)codeError('MCP_TOOLS_INVALID');
@@ -166,14 +178,16 @@ export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBin
      // Both no-cursor and explicitly empty cursor indicate final page.
      const next=t.nextCursor??t.next_cursor??null;
      if(next!==null&&next!==undefined&&
-       (typeof next!=='string'||next.length<1||next.length>4096||next===cursor))
+       (typeof next!=='string'||next.length<1||next.length>4096||seenCursors.has(next)))
        codeError('MCP_CURSOR_INVALID');
+     if(next)seenCursors.add(next);
      cursor=next||undefined;
      page++;
      if(page>8||(cursor&&page>=8))codeError('MCP_TOOL_DISCOVERY_INCOMPLETE');
    }while(cursor);
    if(!tools.has('chart_show')||!tools.has('chart_drawing_list')||!tools.has('chart_drawing_add'))
      codeError('MCP_READ_TOOLS_NOT_ADVERTISED');
+   if(mcpV2&&!tools.has('chart_status'))codeError('MCP_V2_REQUIRED_TOOLS_MISSING');
    return s;
  }
  // Startup promise is shared across concurrent show/list calls.
@@ -195,6 +209,10 @@ export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBin
      }
    }
    data=data?.data??data;
+   if(name==='chart_status'&&mcpV2){
+     if(!isObject(data)||data.peerId!==V2_PEER||data.activeWorkspaceId!==WORKSPACE)codeError('MCP_V2_PEER_OR_WORKSPACE_CHANGED');
+     checkV2Metadata(data);return data;
+   }
    if(!isObject(data)||(name!=='chart_drawing_add'&&data.workspaceId!==WORKSPACE))
      codeError('MCP_WORKSPACE_READ_MISMATCH');
    return data;
@@ -210,15 +228,16 @@ export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBin
      // Both callbacks must be constructed in the trusted server deployment.
      // Neither tool visibility nor caller booleans establish provider identity.
      const binding=await verifyBinding(token);
-     if(!binding||typeof binding.agentId!=='string'||binding.agentId.length<8||
+     if(mcpV2?!validMcpV2Evidence(binding):(!binding||typeof binding.agentId!=='string'||binding.agentId.length<8||
        typeof binding.credentialId!=='string'||binding.credentialId.length<8||
        !Array.isArray(binding.scopes)||!binding.scopes.includes('mcp:read')||
        !binding.scopes.includes('mcp:chart')||binding.scopes.includes('mcp:trade')||
-       !Number.isSafeInteger(binding.expiresAtMs)||binding.expiresAtMs<=Date.now())
+       !Number.isSafeInteger(binding.expiresAtMs)||binding.expiresAtMs<=Date.now()))
        codeError('PROVIDER_BINDING_UNVERIFIED');
      await ready();
      const before=await call('chart_show');
      memberIds(before);
+     if(mcpV2){await call('chart_status',{});if(!validMcpV2Evidence(binding))codeError('MCP_V2_EVIDENCE_STALE');}
      const permit=await authorizeDispatch({action:normalized,agentId:binding.agentId,credentialId:binding.credentialId});
      if(!permit||permit.status!=='ADD_DISPATCHED'||permit.workspaceId!==WORKSPACE||
        permit.eventKey!==normalized.eventKey||typeof permit.fence!=='string'||
@@ -227,6 +246,7 @@ export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBin
        !Number.isSafeInteger(permit.leaseUntilMs)||permit.leaseUntilMs<=Date.now()+15000)
        codeError('DURABLE_DISPATCH_NOT_VERIFIED');
      if(attempted)codeError('ADD_ALREADY_ATTEMPTED_NO_RETRY');
+     if(mcpV2&&!validMcpV2Evidence(binding))codeError('MCP_V2_EVIDENCE_STALE');
      attempted=true;
      const {eventKey,...args}=normalized;
      const response=await call('chart_drawing_add',args);
