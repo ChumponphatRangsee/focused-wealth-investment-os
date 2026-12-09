@@ -18,10 +18,34 @@ const sameAction=(a,b)=>a?.kind==='ADD_ONLY'&&b?.kind==='ADD_ONLY'&&
  a.expected_workspace_version===b.expected_workspace_version&&
  a.text===b.text&&a.anchors?.[0]?.price===b.anchors?.[0]?.price&&
  a.anchors?.[0]?.time===b.anchors?.[0]?.time;
-async function quarantine(journal,key,fence,reason){
- try{await journal.markUnknown({key,fenceToken:fence,reason});}catch{}
- return result('UNKNOWN_OUTCOME_REVIEW_REQUIRED',reason,{idempotency_key:key});
+// E8.25: E8.17 CHECK forbids UNKNOWN unless dispatched_at is present.
+ // A pre-dispatch failure is NOT evidence that OpenMarket received a call.
+async function holdPendingBeforeDispatch(journal,key,fence,reason){
+ let held=false;
+ try{
+   const ack=await journal.holdPending({key,fenceToken:fence,reason});
+   held=ack?.ok===true&&ack?.status==='PENDING';
+ }catch{}
+ return result('STOP_FOR_REVIEW',
+   held?reason:'PRE_DISPATCH_PENDING_HOLD_NOT_VERIFIED_NO_ADD',
+   {idempotency_key:key,outcome_phase:'PRE_DISPATCH',pending_hold_verified:held});
 }
+// This path is invoked ONLY after a durable DISPATCH ack and an attempted
+// OpenMarket ADD. UNKNOWN is now a valid E8.17 journal transition.
+async function quarantineAfterProviderCall(journal,key,fence,reason){
+ let ackVerified=false;
+ try{
+   const ack=await journal.markUnknown({key,fenceToken:fence,reason});
+   ackVerified=ack?.ok===true;
+ }catch{}
+ return result('UNKNOWN_OUTCOME_REVIEW_REQUIRED',reason,
+   {idempotency_key:key,outcome_phase:'AFTER_PROVIDER_CALL',
+    unknown_journal_verified:ackVerified});
+}
+const ambiguousDispatch=(key,reason)=>result('STOP_FOR_REVIEW',reason,{
+ idempotency_key:key,outcome_phase:'DISPATCH_ACK_AMBIGUOUS_PROVIDER_NOT_CALLED',
+ automatic_retry:false
+});
 /**
  * PRODUCTION-UNRELEASED. When independently released, the caller must supply:
  * - OpenMarket service-owned, approved OAuth MCP client with chart-only scopes;
@@ -55,7 +79,8 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
  if(journal?.kind!=='PRODUCTION_ATOMIC_FENCED_DRAWING_JOURNAL'||
     journal?.durable!==true||journal?.atomicUniqueClaim!==true||
     journal?.fenceEnforcedByWriter===true!==true||
-    !['reserve','markDispatched','markUnknown','markCommitted','markAborted'].every(k=>typeof journal[k]==='function'))
+    !['reserve','holdPending','markDispatched','markUnknown','markCommitted','markAborted']
+      .every(k=>typeof journal[k]==='function'))
    return fail('DURABLE_ATOMIC_IDEMPOTENCY_OR_FENCING_NOT_AVAILABLE');
  let w,m;
  try{[w,m]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
@@ -88,34 +113,39 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
      idempotency_key:op.idempotency_key});
  }
  if(!reserveValid(lease)||lease.leaseUntilMs<=clock()+15000)
-  return quarantine(journal,op.idempotency_key,lease?.fenceToken,
+  return holdPendingBeforeDispatch(journal,op.idempotency_key,lease?.fenceToken,
    'INVALID_OR_SHORT_ATOMIC_CLAIM_LEASE');
  let latestW,latestM;
  try{[latestW,latestM]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
- catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'PRE_WRITE_RECHECK_UNAVAILABLE');}
+ catch{return holdPendingBeforeDispatch(journal,op.idempotency_key,lease.fenceToken,'PRE_WRITE_RECHECK_UNAVAILABLE');}
  const latestPlan=planConfirmedStructureDrawings({preview,workspace:latestW,drawingList:latestM,nowMs:clock()});
  if(latestW.version!==w.version||latestPlan.status!=='PROPOSALS_READY'||
     !latestPlan.actions.some(candidate=>sameAction(candidate,op))){
-  try{await journal.markAborted({key:op.idempotency_key,fenceToken:lease.fenceToken,
-    reason:'PRE_WRITE_STATE_CHANGED'});}
-  catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'JOURNAL_ABORT_UNCERTAIN');}
+  let aborted;
+  try{aborted=await journal.markAborted({
+    key:op.idempotency_key,fenceToken:lease.fenceToken,
+    reason:'PRE_WRITE_STATE_CHANGED'
+  });}catch{return holdPendingBeforeDispatch(journal,op.idempotency_key,
+     lease.fenceToken,'JOURNAL_ABORT_UNCERTAIN');}
+  if(aborted?.ok!==true)return holdPendingBeforeDispatch(journal,
+    op.idempotency_key,lease.fenceToken,'JOURNAL_ABORT_NOT_CONFIRMED');
   return result('STOP_FOR_REVIEW','PRE_WRITE_STATE_CHANGED_NO_MUTATION');
  }
  // E8.23 hardening: persist a fenced DISPATCHED state before invoking
  // OpenMarket. Without a positive durable ack, no HTTP mutation is sent.
  // An uncertain barrier result quarantines the event; never blind retry.
  if(lease.leaseUntilMs<=clock()+15000)
-   return quarantine(journal,op.idempotency_key,lease.fenceToken,
+   return holdPendingBeforeDispatch(journal,op.idempotency_key,lease.fenceToken,
      'ATOMIC_CLAIM_LEASE_TOO_SHORT_BEFORE_DISPATCH');
  let dispatched;
  try{dispatched=await journal.markDispatched({
    key:op.idempotency_key,fenceToken:lease.fenceToken,
    expectedWorkspaceVersion:latestW.version,action
- });}catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,
+ });}catch{return ambiguousDispatch(op.idempotency_key,
     'DURABLE_DISPATCH_ACK_UNKNOWN_NO_ADD');}
  if(dispatched?.ok!==true||dispatched?.status!=='DISPATCHED'||
     dispatched?.fenceToken!==lease.fenceToken)
-   return quarantine(journal,op.idempotency_key,lease.fenceToken,
+   return ambiguousDispatch(op.idempotency_key,
       'DURABLE_DISPATCH_ACK_INVALID_NO_ADD');
  // No delete/update operation is possible in this interface.
  let submit;
@@ -124,12 +154,12 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
    anchors:op.anchors,text:op.text,style:op.style,
    narration:'FWIOS BTC closed-candle structure only; '+op.evidence.type+
      '; '+op.idempotency_key
- });}catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'OPENMARKET_ADD_RESULT_UNKNOWN_NO_RETRY');}
+ });}catch{return quarantineAfterProviderCall(journal,op.idempotency_key,lease.fenceToken,'OPENMARKET_ADD_RESULT_UNKNOWN_NO_RETRY');}
  if(submit?.ok!==true||typeof submit.drawingId!=='string'||submit.drawingId.length<8)
-   return quarantine(journal,op.idempotency_key,lease.fenceToken,'OPENMARKET_ADD_NOT_CONFIRMED');
+   return quarantineAfterProviderCall(journal,op.idempotency_key,lease.fenceToken,'OPENMARKET_ADD_NOT_CONFIRMED');
  let confirmedW,confirmedM;
  try{[confirmedW,confirmedM]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
- catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'POST_WRITE_READBACK_UNAVAILABLE');}
+ catch{return quarantineAfterProviderCall(journal,op.idempotency_key,lease.fenceToken,'POST_WRITE_READBACK_UNAVAILABLE');}
  const matches=confirmedM?.marks?.filter(d=>d.text===op.text)??[];
  const d=matches.length===1?matches[0]:null;
  if(confirmedW?.workspaceId!==WORKSPACE||
@@ -139,12 +169,12 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
    d.anchors[0].time!==op.anchors[0].time||d.anchors[0].price!==op.anchors[0].price||
    d.authorId!==client.agentId||!['self','peer'].includes(d.authorKind)||
    !confirmedW.drawings?.some(x=>x.drawingId===submit.drawingId))
-   return quarantine(journal,op.idempotency_key,lease.fenceToken,'POST_WRITE_IDENTITY_OR_DRAWING_MISMATCH');
+   return quarantineAfterProviderCall(journal,op.idempotency_key,lease.fenceToken,'POST_WRITE_IDENTITY_OR_DRAWING_MISMATCH');
  try{const committed=await journal.markCommitted({
    key:op.idempotency_key,fenceToken:lease.fenceToken,drawingId:submit.drawingId,
    workspaceVersion:confirmedW.version});
-   if(committed?.ok!==true)return quarantine(journal,op.idempotency_key,lease.fenceToken,'DURABLE_COMMIT_UNCONFIRMED');
- }catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'DURABLE_COMMIT_UNKNOWN');}
+   if(committed?.ok!==true)return quarantineAfterProviderCall(journal,op.idempotency_key,lease.fenceToken,'DURABLE_COMMIT_UNCONFIRMED');
+ }catch{return quarantineAfterProviderCall(journal,op.idempotency_key,lease.fenceToken,'DURABLE_COMMIT_UNKNOWN');}
  return result('RECORDED_AND_VERIFIED',null,{idempotency_key:op.idempotency_key,
    drawing_id:submit.drawingId,confirmed_workspace_version:confirmedW.version,
    chart_annotations_allowed:true,scope:'ONE_VERIFIED_ADD_ONLY'});
