@@ -5,9 +5,12 @@ import {fixtures,NOW} from './plan_test.mjs';
 const clock=()=>NOW;
 const release=()=>({writer_enabled:true,user_chart_write_approval:true,release_gate_passed:true,
   scope:'FWIOS_BTC_BOS_CHOCH_ADD_ONLY',workspace_id:'Bff6ymmQ',
-  concurrency_verified:true,recovery_verified:true});
+  concurrency_verified:true,recovery_verified:true,
+  provider_scope_binding_verified:true,cloud_agent_identity_verified:true,
+  trade_scope_excluded_verified:true,durable_dispatch_barrier_verified:true,
+  single_writer_release_approved:true});
 function env(){
- const x=fixtures();let calls={show:0,list:0,add:0,reserve:0,unknown:0,commit:0,aborted:0};
+ const x=fixtures();let calls={show:0,list:0,add:0,reserve:0,dispatch:0,unknown:0,commit:0,aborted:0};
  const agentId='agent:cloud-writer-test',claimed=new Set();
  const client={kind:'APPROVED_SERVER_OPENMARKET_MCP_CHART',authVerified:true,
   workspaceId:'Bff6ymmQ',scopes:['mcp:chart','mcp:read'],agentId,
@@ -27,6 +30,7 @@ function env(){
   atomicUniqueClaim:true,fenceEnforcedByWriter:true,
   async reserve({key}){calls.reserve++;if(claimed.has(key))return {acquired:false,status:'COMMITTED'};
    claimed.add(key);return {acquired:true,fenceToken:'fence:abcdefghijklmnop',leaseUntilMs:NOW+120000};},
+  async markDispatched({fenceToken}){calls.dispatch++;return {ok:true,status:'DISPATCHED',fenceToken};},
   async markUnknown(){calls.unknown++;return {ok:true};},
   async markCommitted(){calls.commit++;return {ok:true};},
   async markAborted(){calls.aborted++;return {ok:true};}
@@ -42,6 +46,11 @@ test('write release requires complete approval, no trading scope and verified cl
  for(const mutate of [e=>e.release.release_gate_passed=false,
   e=>e.release.recovery_verified=false,e=>e.release.concurrency_verified=false,
   e=>e.client.scopes.push('mcp:trade'),e=>e.client.authVerified=false,
+  e=>e.release.provider_scope_binding_verified=false,
+  e=>e.release.cloud_agent_identity_verified=false,
+  e=>e.release.trade_scope_excluded_verified=false,
+  e=>e.release.durable_dispatch_barrier_verified=false,
+  e=>e.release.single_writer_release_approved=false,
   e=>e.journal.durable=false,e=>e.journal.fenceEnforcedByWriter=false]){
    const e=env();mutate(e);
    const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
@@ -51,7 +60,8 @@ test('write release requires complete approval, no trading scope and verified cl
 test('explicitly released, good server identity and durable lease permit one ADD with readback',async()=>{
  const e=env(),r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
  assert.equal(r.version,WRITER_VERSION);assert.equal(r.status,'RECORDED_AND_VERIFIED',r.reason);
- assert.equal(e.calls.add,1);assert.equal(e.calls.reserve,1);assert.equal(e.calls.commit,1);
+ assert.equal(e.calls.add,1);assert.equal(e.calls.reserve,1);
+ assert.equal(e.calls.dispatch,1);assert.equal(e.calls.commit,1);
  assert.equal(e.calls.unknown,0);assert.equal(r.auto_trade,false);
  assert.equal(r.scope,'ONE_VERIFIED_ADD_ONLY');assert.equal(r.chart_annotations_allowed,true);
  assert.equal(e.x.workspace.drawings.length,3);
@@ -101,4 +111,73 @@ test('stale source and wrong workspace identity block before lease',async()=>{
  const e=env();e.x.preview.provider='okx';
  const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
  assert.equal(r.status,'BLOCKED');assert.equal(e.calls.reserve,0);
+});
+
+test('E8.23 rejects unverified provider-agent binding despite advertised chart tool',async()=>{
+ const e=env();
+ delete e.release.provider_scope_binding_verified;
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'BLOCKED');
+ assert.equal(r.reason,'E823_PROVIDER_CHART_ONLY_IDENTITY_NOT_ATTESTED');
+ assert.equal(e.calls.show,0);
+ assert.equal(e.calls.reserve,0);
+ assert.equal(e.calls.dispatch,0);
+ assert.equal(e.calls.add,0);
+});
+test('E8.23 fails closed if durable DISPATCH port is absent',async()=>{
+ const e=env();
+ delete e.journal.markDispatched;
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'BLOCKED');
+ assert.equal(r.reason,'DURABLE_ATOMIC_IDEMPOTENCY_OR_FENCING_NOT_AVAILABLE');
+ assert.equal(e.calls.reserve,0);assert.equal(e.calls.add,0);
+});
+test('E8.23 persists exact action intent in reserve and dispatch',async()=>{
+ const e=env(),baseReserve=e.journal.reserve,baseDispatch=e.journal.markDispatched;
+ let first;
+ e.journal.reserve=async args=>{first=args;return baseReserve(args)};
+ e.journal.markDispatched=async args=>{
+   assert.equal(args.key,first.key);
+   assert.deepEqual(args.action,first.action);
+   assert.equal(args.expectedWorkspaceVersion,first.expectedWorkspaceVersion);
+   assert.equal(args.action.tool,'HorizontalLine');
+   assert.equal(args.action.anchors.length,1);
+   return baseDispatch(args);
+ };
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'RECORDED_AND_VERIFIED',r.reason);
+ assert.equal(e.calls.dispatch,1);assert.equal(e.calls.add,1);
+});
+test('E8.23 dispatch false ack quarantines without any chart ADD',async()=>{
+ const e=env();
+ e.journal.markDispatched=async()=>{e.calls.dispatch++;return {ok:false,status:'PENDING'};};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.reason,'DURABLE_DISPATCH_ACK_INVALID_NO_ADD');
+ assert.equal(e.calls.dispatch,1);assert.equal(e.calls.unknown,1);
+ assert.equal(e.calls.add,0);assert.equal(e.calls.commit,0);
+});
+test('E8.23 dispatch transport error quarantines and never tries ADD',async()=>{
+ const e=env();
+ e.journal.markDispatched=async()=>{e.calls.dispatch++;throw Error('DB timeout')};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.reason,'DURABLE_DISPATCH_ACK_UNKNOWN_NO_ADD');
+ assert.equal(e.calls.unknown,1);assert.equal(e.calls.add,0);
+});
+test('E8.23 stale fenced dispatch ack never permits ADD',async()=>{
+ const e=env();
+ e.journal.markDispatched=async()=>({ok:true,status:'DISPATCHED',fenceToken:'fence:WRONGTOKEN00000'});
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.reason,'DURABLE_DISPATCH_ACK_INVALID_NO_ADD');
+ assert.equal(e.calls.add,0);
+});
+test('E8.23 verified identity is still insufficient without single-writer release',async()=>{
+ const e=env();
+ e.release.single_writer_release_approved=false;
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'BLOCKED');
+ assert.equal(r.reason,'E823_PROVIDER_DISPATCH_AND_SINGLE_WRITER_NOT_RELEASED');
+ assert.equal(e.calls.add,0);
 });

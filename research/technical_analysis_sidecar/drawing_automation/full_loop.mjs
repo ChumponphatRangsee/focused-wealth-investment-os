@@ -111,7 +111,9 @@ export async function runFullLoopCandidate({
  return Object.freeze({version:FULL_LOOP_VERSION,status:out.status,
    reason:out.reason,workspace_id:WORKSPACE,...safety,
    chart_mutation:out.status==='RECORDED_AND_VERIFIED',
-   writer_enabled:true,proposals:[],
+   // Do not advertise a live enabled writer when its own provider-scope or
+   // durable-dispatch gate has just blocked the attempted operation.
+   writer_enabled:out.status==='RECORDED_AND_VERIFIED',proposals:[],
    drawing_id:out.drawing_id??null,
    idempotency_key:out.idempotency_key??null,
    ...summary});
