@@ -157,7 +157,7 @@ export async function runE841NativeWriterCandidate({
         q.assets[0]!=='BTC'||Object.keys(q).length!==2)throw Error('SOURCE_SCOPE_INVALID');
      return sourceReply??(sourceReply=pinned.call(q));
    }});
-   const plan=await runFullLoopCandidate({source,chart});
+   const plan=await runFullLoopCandidate({source,chart}) as {status:string;source_analysis_id?:unknown;workspace_version?:unknown;[key:string]:unknown};
    if(plan.status==='NOOP')return Object.freeze({...plan,
      writer_enabled:false,automatic_drawing:false,chart_mutation:false});
    if(plan.status!=='READY_BUT_WRITER_DISABLED')return blocked('LIVE_PLAN_NOT_ELIGIBLE');
