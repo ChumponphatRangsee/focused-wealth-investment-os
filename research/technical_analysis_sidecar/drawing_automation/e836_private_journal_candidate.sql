@@ -2,13 +2,19 @@
 -- Not applied. No role grants, no provider COMMIT, no release authorization.
 -- Do not deploy until the private role and provider receipt contract are approved.
 BEGIN;
+-- E8.38: existing initialized IDLE production lease is now required.
+SET LOCAL lock_timeout='3s';
+LOCK TABLE fwios_chart_internal.workspace_lease, fwios_chart_internal.drawing_journal IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$
 BEGIN
  IF current_setting('server_version_num')::int < 160000
     OR to_regclass('fwios_chart_internal.drawing_journal') IS NULL
     OR to_regclass('fwios_chart_internal.workspace_lease') IS NULL
     OR EXISTS(SELECT 1 FROM fwios_chart_internal.drawing_journal WHERE NOT is_test)
-    OR EXISTS(SELECT 1 FROM fwios_chart_internal.workspace_lease WHERE NOT is_test)
+    OR (SELECT count(*) FROM fwios_chart_internal.workspace_lease WHERE NOT is_test) <> 1
+    OR NOT EXISTS(SELECT 1 FROM fwios_chart_internal.workspace_lease
+        WHERE workspace_id='Bff6ymmQ' AND NOT is_test AND fence_counter=0
+          AND lease_state='IDLE' AND active_event_key IS NULL AND lease_expires_at IS NULL)
  THEN RAISE EXCEPTION 'E836_UNEXPECTED_PRODUCTION_BASELINE'; END IF;
 END $guard$;
 ALTER TABLE fwios_chart_internal.drawing_journal
