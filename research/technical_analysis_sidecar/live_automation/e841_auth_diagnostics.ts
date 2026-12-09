@@ -14,13 +14,14 @@ async function bounded(response:Response,maximum:number){
   raw+=decoder.decode(value,{stream:true});
  }return raw+decoder.decode()}finally{reader.releaseLock()}
 }
-async function provider(){
+async function provider(includeIdentity=false){
  const token=Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'';
  if(token.length<20||token.length>8192)return {status:'TOKEN_UNAVAILABLE'};
  let next=0,session='',version='2025-03-26';
  let phase='INITIALIZE';
  async function rpc(method:string,params?:Record<string,unknown>){
-  if(!['initialize','notifications/initialized','tools/list'].includes(method))throw Error('METHOD_BLOCKED');
+  if(!['initialize','notifications/initialized','tools/list','tools/call'].includes(method))throw Error('METHOD_BLOCKED');
+  if(method==='tools/call'&&params?.name!=='chart_status')throw Error('METHOD_BLOCKED');
   const n=++next,notify=method==='notifications/initialized';
   const headers=new Headers({authorization:'Bearer '+token,accept:'application/json, text/event-stream','content-type':'application/json'});
   if(session)headers.set('Mcp-Session-Id',session);
@@ -60,9 +61,36 @@ async function provider(){
    for(const tool of page.tools){if(!obj(tool)||typeof tool.name!=='string'||tool.name.length>160)throw Error('TOOL_NAME_INVALID');names.add(tool.name)}
    if(names.size>250)throw Error('TOOL_LIST_TOO_LARGE');
    const c=page.nextCursor??page.next_cursor;
-   if(c===null||c===undefined||c==='')return {status:'AUTHENTICATED_TOOL_DISCOVERY',read_tools_visible:names.has('chart_show')&&names.has('chart_drawing_list'),
-    add_tool_visible:names.has('chart_drawing_add'),trade_named_tool_visible:[...names].some(n=>/(^|[_:/.-])(trade|order|broker|buy|sell|position)([_:/.-]|$)/i.test(n)),
-    provider_metadata_fields:metadataFields,provider_scope_binding_verified:false};
+   if(c===null||c===undefined||c===''){
+    const discovery={status:'AUTHENTICATED_TOOL_DISCOVERY',read_tools_visible:names.has('chart_show')&&names.has('chart_drawing_list'),
+     add_tool_visible:names.has('chart_drawing_add'),trade_named_tool_visible:[...names].some(n=>/(^|[_:/.-])(trade|order|broker|buy|sell|position)([_:/.-]|$)/i.test(n)),
+     provider_metadata_fields:metadataFields,provider_scope_binding_verified:false};
+    if(!includeIdentity)return discovery;
+    if(!names.has('chart_status'))return {...discovery,agent_identity_status:'CHART_STATUS_NOT_ADVERTISED'};
+    phase='CHART_STATUS';
+    try{
+     const reply=await rpc('tools/call',{name:'chart_status',arguments:{}});
+     if(reply.isError===true)throw Error('CHART_STATUS_TOOL_ERROR');
+     let raw=reply.structuredContent;
+     if(!obj(raw)){
+      if(!Array.isArray(reply.content)||reply.content.length!==1||reply.content[0]?.type!=='text'||typeof reply.content[0].text!=='string')throw Error('CHART_STATUS_CONTENT_INVALID');
+      raw=JSON.parse(reply.content[0].text);
+     }
+     const x=raw?.data??raw;
+     if(!obj(x))throw Error('CHART_STATUS_CONTENT_INVALID');
+     // Only emit a documented, non-secret agent peer identifier, never token,
+     // raw metadata, session IDs, or credentials. Presence is not scope proof.
+     const peer=typeof x.peerId==='string'&&/^agent:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(x.peerId)?x.peerId:null;
+     const meta=[x,x._meta,x.auth,x.authorization].filter(obj);
+     return {...discovery,agent_identity_status:peer?'AUTHENTICATED_PEER_OBSERVED':'PEER_ID_UNAVAILABLE',
+      agent_peer_id:peer,active_workspace_matches:x.activeWorkspaceId==='Bff6ymmQ',
+      status_metadata_fields:{
+       credential_id_present:meta.some(y=>id(y.credentialId??y.credential_id??y.tokenId??y.token_id)),
+       scopes_present:meta.some(y=>Array.isArray(y.scopes)||typeof y.scope==='string'),
+       expiry_present:meta.some(y=>typeof (y.expiresAtMs??y.expiresAt??y.expires_at??y.exp)==='number'||typeof (y.expiresAt??y.expires_at)==='string')
+      }};
+    }catch{return {...discovery,agent_identity_status:'CHART_STATUS_FAILED_NO_RETRY'}}
+   }
    if(typeof c!=='string'||c.length>4096||cursors.has(c))throw Error('CURSOR_INVALID');
    cursors.add(c);cursor=c;
   }throw Error('DISCOVERY_INCOMPLETE');
@@ -123,4 +151,8 @@ async function native(env:string,role:string){
 export async function runAuthDiagnostics(){
  const [openmarket,writer,verifier]=await Promise.all([provider(),native('FWIOS_E840_NATIVE_WRITER_DSN','fwios_chart_writer'),native('FWIOS_E841_NATIVE_VERIFIER_DSN','fwios_chart_receipt_verifier')]);
  return {status:'AUTH_DIAGNOSTICS_OBSERVED',openmarket,writer,verifier,chart_mutation:false,writer_enabled:false,automatic_drawing:false,auto_trade:false,portfolio_mutation:false,shadow_automation:'OFF',capital_lineage_production_activation:'BLOCKED'};
+}
+
+export async function runProviderIdentityDiagnostics(){
+ return {status:'PROVIDER_IDENTITY_DIAGNOSTICS_OBSERVED',openmarket:await provider(true),chart_mutation:false,writer_enabled:false,automatic_drawing:false,auto_trade:false,portfolio_mutation:false,shadow_automation:'OFF',capital_lineage_production_activation:'BLOCKED'};
 }
