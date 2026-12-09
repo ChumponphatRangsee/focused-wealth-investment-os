@@ -36,6 +36,16 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
    release?.scope!=='FWIOS_BTC_BOS_CHOCH_ADD_ONLY'||
    release?.workspace_id!==WORKSPACE||release?.concurrency_verified!==true||
    release?.recovery_verified!==true)return fail('PRODUCTION_WRITE_AUTHORIZATION_INCOMPLETE');
+ // E8.23: these must originate from *independent provider* scope/agent
+ // attestation and an operator-reviewed deployment record, NEVER from
+ // tools/list, chart_show, an HTTP body, or the adapter's own booleans.
+ if(release?.provider_scope_binding_verified!==true||
+   release?.cloud_agent_identity_verified!==true||
+   release?.trade_scope_excluded_verified!==true)
+   return fail('E823_PROVIDER_CHART_ONLY_IDENTITY_NOT_ATTESTED');
+ if(release?.durable_dispatch_barrier_verified!==true||
+   release?.single_writer_release_approved!==true)
+   return fail('E823_PROVIDER_DISPATCH_AND_SINGLE_WRITER_NOT_RELEASED');
  if(client?.kind!=='APPROVED_SERVER_OPENMARKET_MCP_CHART'||
    client?.authVerified!==true||client?.workspaceId!==WORKSPACE||
    !Array.isArray(client?.scopes)||!client.scopes.includes('mcp:chart')||
@@ -45,7 +55,7 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
  if(journal?.kind!=='PRODUCTION_ATOMIC_FENCED_DRAWING_JOURNAL'||
     journal?.durable!==true||journal?.atomicUniqueClaim!==true||
     journal?.fenceEnforcedByWriter===true!==true||
-    !['reserve','markUnknown','markCommitted','markAborted'].every(k=>typeof journal[k]==='function'))
+    !['reserve','markDispatched','markUnknown','markCommitted','markAborted'].every(k=>typeof journal[k]==='function'))
    return fail('DURABLE_ATOMIC_IDEMPOTENCY_OR_FENCING_NOT_AVAILABLE');
  let w,m;
  try{[w,m]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
@@ -61,8 +71,15 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
  // can handle the remaining pane once it has independently reread new state.
  const op=plan.actions[0];
  let lease;
+ // The durable adapter must persist this immutable expected action with its
+ // unique event claim and compare on any replay. The DB-side implementation
+ // owns canonical hashing/fence validation; never trust the client to hash.
+ const action=Object.freeze({
+   chartIndex:op.chartIndex,tool:'HorizontalLine',text:op.text,
+   anchors:op.anchors.map(a=>Object.freeze({...a})),style:{...op.style}
+ });
  try{lease=await journal.reserve({key:op.idempotency_key,scope:WORKSPACE,
-    expectedWorkspaceVersion:w.version});}
+    expectedWorkspaceVersion:w.version,action});}
  catch{return fail('JOURNAL_CLAIM_UNAVAILABLE_NO_WRITE');}
  if(lease?.acquired!==true){
    if(lease?.status==='COMMITTED')return result('DUPLICATE_NOOP','ALREADY_COMMITTED',{
@@ -84,6 +101,22 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
   catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,'JOURNAL_ABORT_UNCERTAIN');}
   return result('STOP_FOR_REVIEW','PRE_WRITE_STATE_CHANGED_NO_MUTATION');
  }
+ // E8.23 hardening: persist a fenced DISPATCHED state before invoking
+ // OpenMarket. Without a positive durable ack, no HTTP mutation is sent.
+ // An uncertain barrier result quarantines the event; never blind retry.
+ if(lease.leaseUntilMs<=clock()+15000)
+   return quarantine(journal,op.idempotency_key,lease.fenceToken,
+     'ATOMIC_CLAIM_LEASE_TOO_SHORT_BEFORE_DISPATCH');
+ let dispatched;
+ try{dispatched=await journal.markDispatched({
+   key:op.idempotency_key,fenceToken:lease.fenceToken,
+   expectedWorkspaceVersion:latestW.version,action
+ });}catch{return quarantine(journal,op.idempotency_key,lease.fenceToken,
+    'DURABLE_DISPATCH_ACK_UNKNOWN_NO_ADD');}
+ if(dispatched?.ok!==true||dispatched?.status!=='DISPATCHED'||
+    dispatched?.fenceToken!==lease.fenceToken)
+   return quarantine(journal,op.idempotency_key,lease.fenceToken,
+      'DURABLE_DISPATCH_ACK_INVALID_NO_ADD');
  // No delete/update operation is possible in this interface.
  let submit;
  try{submit=await client.add({
