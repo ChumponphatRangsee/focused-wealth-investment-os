@@ -57,7 +57,7 @@ CREATE POLICY e839_owner_update ON fwios_chart_internal.drawing_journal FOR UPDA
 CREATE POLICY e839_lease_read ON fwios_chart_internal.workspace_lease FOR SELECT TO fwios_chart_api_owner USING (workspace_id='Bff6ymmQ' AND NOT is_test);
 CREATE POLICY e839_lease_update ON fwios_chart_internal.workspace_lease FOR UPDATE TO fwios_chart_api_owner USING (workspace_id='Bff6ymmQ' AND NOT is_test) WITH CHECK (workspace_id='Bff6ymmQ' AND NOT is_test);
 CREATE FUNCTION fwios_chart_internal.e839_read_status() RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
  SELECT COALESCE((
  SELECT jsonb_build_object('workspace_id','Bff6ymmQ',
   'status',CASE WHEN l.lease_state='IDLE' AND l.active_event_key IS NULL AND j.n=0
@@ -71,7 +71,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
 $$;
 CREATE FUNCTION fwios_chart_internal.e839_transition(
  op text,k text,raw_action text,expected bigint,fence bigint DEFAULT NULL
-) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
  l fwios_chart_internal.workspace_lease%ROWTYPE;
  j fwios_chart_internal.drawing_journal%ROWTYPE;
