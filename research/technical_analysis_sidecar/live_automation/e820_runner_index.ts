@@ -4,6 +4,7 @@
 // This function is NEVER an OpenMarket writer, broker client or scheduler.
 // No tables, Postgres functions, Cron or market price writes.
 import postgres from 'npm:postgres@3.4.3';
+import {readProductionLifecycle} from './e837_live_lifecycle.mjs';
 import {
   RUNNER_VERSION,UPSTREAM,TOKEN_VAULT_NAME,GATEWAY_VAULT_NAME,validBody,jwtShape,
   timingSafeEqual,block,summarizeUpstream,MAX_UPSTREAM_BYTES
@@ -126,6 +127,12 @@ Deno.serve(async(req:Request)=>{
   // under pg_net without logging service credentials.
   console.info('FWIOS_E820_READONLY_ONE_SHOT',
     JSON.stringify({status:result.status,upstream_http_status:upstream.status}));
-  return reply(result.status==='READONLY_LIVE_HTTP_VERIFIED'?200:424,
-    result as unknown as Record<string,unknown>);
+  if(result.status==='READONLY_LIVE_HTTP_VERIFIED'){
+    const fields=result as unknown as Record<string,unknown>;
+    const lifecycle=await readProductionLifecycle({db,
+      chartToken:Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'',
+      expectedVersion:fields.workspace_version});
+    return reply(200,{...fields,drawing_lifecycle:lifecycle});
+  }
+  return reply(424,result as unknown as Record<string,unknown>);
 });
