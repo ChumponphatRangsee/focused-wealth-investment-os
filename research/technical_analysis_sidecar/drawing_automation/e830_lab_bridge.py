@@ -13,6 +13,8 @@ def main():
         if request.get("op")=="RESET":
             reset(c)
             return {"lab_only":True}
+        if request.get("op")=="READ_STATUS":
+            return c.execute("select e829_lab.read_status()").fetchone()[0]
         if request.get("op")=="STATE":
             rows=c.execute("""select event_key,status,action_bytes,payload_sha256,
                 fence_token::text,expected_workspace_version,drawing_id,lab_receipt,
