@@ -47,6 +47,7 @@ function setup(){
    claimed.add(key);return {acquired:true,fenceToken:'fence:abcdefghijklmnop',
     leaseUntilMs:NOW+120000};},
   async holdPending(){counts.hold++;return {ok:true,status:'PENDING'};},
+  async readStatus(){return {workspace_id:'Bff6ymmQ',status:'CLEAR',unresolved_count:0,lease_state:'IDLE',active_event_key:null};},
   async markDispatched({fenceToken}){counts.dispatch++;return {ok:true,status:'DISPATCHED',fenceToken};},
   async markUnknown(){counts.unknown++;return {ok:true};},
   async markAborted(){return {ok:true};},
@@ -206,4 +207,17 @@ test('E8.23 full loop quarantines missing durable dispatch ack before sending ch
  assert.equal(r.chart_mutation,false);
  assert.equal(e.counts.add,0);
  assert.equal(e.counts.unknown,0);
+});
+
+test('E8.32 writer-enabled full loop cannot hide journal review behind NOOP',async()=>{
+ const e=setup();e.f.preview.frames.forEach(f=>f.latest_confirmed_breaks=[]);
+ e.journal.readStatus=async()=>({workspace_id:'Bff6ymmQ',status:'REVIEW_REQUIRED',
+  unresolved_count:1,lease_state:'UNKNOWN',active_event_key:'test'});
+ const r=await run(e);assert.equal(r.status,'STOP_FOR_REVIEW');
+ assert.equal(r.journal_review_required,true);assert.equal(e.counts.add,0);
+});
+test('E8.32 read-only full loop remains independent of unreleased journal RPC',async()=>{
+ const e=setup();delete e.release;e.f.preview.frames.forEach(f=>f.latest_confirmed_breaks=[]);
+ e.journal.readStatus=async()=>{throw Error('not deployed')};
+ assert.equal((await run(e)).status,'NOOP');assert.equal(e.counts.add,0);
 });

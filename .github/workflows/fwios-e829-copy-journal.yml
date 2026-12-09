@@ -1,0 +1,70 @@
+name: FWIOS E8.32 COPY-only journal preflight and Writer integration
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal.sql'
+      - 'research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal_test.py'
+      - 'research/technical_analysis_sidecar/drawing_automation/E8_17_PRIVATE_JOURNAL_STORAGE_FOUNDATION.sql'
+      - 'research/technical_analysis_sidecar/drawing_automation/e830_lab_bridge.py'
+      - 'research/technical_analysis_sidecar/drawing_automation/e830_writer_journal_integration_test.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/writer.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/plan.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/full_loop.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/full_loop_test.mjs'
+      - '.github/workflows/fwios-e829-copy-journal.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-journal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      isolated_db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: e829_ci_only
+          POSTGRES_DB: e829_lab_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d e829_lab_ci"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=12
+    env:
+      E829_TEST_DATABASE_URL: postgresql://postgres:e829_ci_only@127.0.0.1:5432/e829_lab_ci
+      E829_RESTART_MARKER: /tmp/e829-restart.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "psycopg[binary]==3.2.9"
+      - name: Run isolated integration tests
+        run: python research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal_test.py
+      - name: Prepare committed journal state
+        run: python research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal_test.py prepare-restart
+      - name: Restart only this job's isolated PostgreSQL service
+        env:
+          DB_CONTAINER: ${{ job.services.isolated_db.id }}
+        run: |
+          set -euo pipefail
+          [[ "$DB_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          test "$(docker inspect --format '{{.Config.Image}}' "$DB_CONTAINER")" = postgres:16
+          docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$DB_CONTAINER" | grep -Fx 'POSTGRES_DB=e829_lab_ci'
+          docker restart --time 10 "$DB_CONTAINER"
+          for i in $(seq 1 30); do
+            if docker exec "$DB_CONTAINER" pg_isready -U postgres -d e829_lab_ci -h 127.0.0.1; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Verify actual postmaster restart and durable non-replay
+        run: python research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal_test.py verify-restart
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: E8.32 actual Writer candidate plus real committed DB and synthetic provider
+        run: node --test research/technical_analysis_sidecar/drawing_automation/e830_writer_journal_integration_test.mjs

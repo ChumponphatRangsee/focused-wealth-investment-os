@@ -10,6 +10,19 @@ const result=(status,reason,extra={})=>Object.freeze({
  portfolio_mutation:false,capital_lineage_production_activation:'BLOCKED',...extra
 });
 const fail=reason=>result('BLOCKED',reason);
+// E8.32: read-only workspace-wide journal preflight. Never infer clearance
+// from a chart match, an expired lease, or missing/ambiguous journal evidence.
+async function journalPreflight(journal){
+ let state;
+ try{state=await journal.readStatus({scope:WORKSPACE});}
+ catch{return result('STOP_FOR_REVIEW','JOURNAL_STATUS_UNAVAILABLE_NO_ADD',{
+   journal_review_required:true});}
+ if(state?.workspace_id!==WORKSPACE||state?.status!=='CLEAR'||
+    state.unresolved_count!==0||state.lease_state!=='IDLE'||state.active_event_key!==null)
+   return result('STOP_FOR_REVIEW','JOURNAL_UNRESOLVED_OR_UNVERIFIED_NO_ADD',{
+     journal_review_required:true});
+ return null;
+}
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const reserveValid=x=>x?.acquired===true&&typeof x?.fenceToken==='string'&&
  /^fence:[0-9a-zA-Z_-]{16,80}$/.test(x.fenceToken)&&Number.isSafeInteger(x.leaseUntilMs);
@@ -28,7 +41,7 @@ async function holdPendingBeforeDispatch(journal,key,fence,reason){
  }catch{}
  return result('STOP_FOR_REVIEW',
    held?reason:'PRE_DISPATCH_PENDING_HOLD_NOT_VERIFIED_NO_ADD',
-   {idempotency_key:key,outcome_phase:'PRE_DISPATCH',pending_hold_verified:held});
+   {idempotency_key:key,outcome_phase:'PRE_DISPATCH',pending_hold_verified:held,journal_review_required:true});
 }
 // This path is invoked ONLY after a durable DISPATCH ack and an attempted
 // OpenMarket ADD. UNKNOWN is now a valid E8.17 journal transition.
@@ -40,10 +53,10 @@ async function quarantineAfterProviderCall(journal,key,fence,reason){
  }catch{}
  return result('UNKNOWN_OUTCOME_REVIEW_REQUIRED',reason,
    {idempotency_key:key,outcome_phase:'AFTER_PROVIDER_CALL',
-    unknown_journal_verified:ackVerified});
+    unknown_journal_verified:ackVerified,journal_review_required:true});
 }
 const ambiguousDispatch=(key,reason)=>result('STOP_FOR_REVIEW',reason,{
- idempotency_key:key,outcome_phase:'DISPATCH_ACK_AMBIGUOUS_PROVIDER_NOT_CALLED',
+ idempotency_key:key,outcome_phase:'DISPATCH_ACK_AMBIGUOUS_PROVIDER_NOT_CALLED',journal_review_required:true,
  automatic_retry:false
 });
 /**
@@ -82,6 +95,8 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
     !['reserve','holdPending','markDispatched','markUnknown','markCommitted','markAborted']
       .every(k=>typeof journal[k]==='function'))
    return fail('DURABLE_ATOMIC_IDEMPOTENCY_OR_FENCING_NOT_AVAILABLE');
+ const initialJournalStop=await journalPreflight(journal);
+ if(initialJournalStop)return initialJournalStop;
  let w,m;
  try{[w,m]=await Promise.all([client.show(WORKSPACE),client.list(WORKSPACE)])}
  catch{return fail('CANNOT_READ_LIVE_WORKSPACE_AND_DRAWING_MEMBERSHIP');}
@@ -89,7 +104,10 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
  const plan=planConfirmedStructureDrawings({preview,workspace:w,drawingList:m,nowMs});
  if(plan.status==='BLOCKED'||plan.status==='REVIEW_REQUIRED')
    return fail('PRE_WRITE_'+(plan.reason||'REVIEW_REQUIRED'));
- if(plan.status==='NOOP')return result('NOOP','NO_NEW_ELIGIBLE_STRUCTURE_EVENT');
+ if(plan.status==='NOOP'){
+   const finalJournalStop=await journalPreflight(journal);
+   return finalJournalStop??result('NOOP','NO_NEW_ELIGIBLE_STRUCTURE_EVENT');
+ }
  if(plan.status!=='PROPOSALS_READY'||plan.actions.length<1||plan.actions.length>2)
    return fail('INVALID_PROPOSAL');
  // Limit to exactly ONE append per invocation. The subsequent scheduled run
@@ -107,10 +125,13 @@ export async function executeBoundedOnce({preview,client,journal,release,clock=D
     expectedWorkspaceVersion:w.version,action});}
  catch{return fail('JOURNAL_CLAIM_UNAVAILABLE_NO_WRITE');}
  if(lease?.acquired!==true){
-   if(lease?.status==='COMMITTED')return result('DUPLICATE_NOOP','ALREADY_COMMITTED',{
-     idempotency_key:op.idempotency_key});
+   if(lease?.status==='COMMITTED'){
+     const finalJournalStop=await journalPreflight(journal);
+     return finalJournalStop??result('DUPLICATE_NOOP','ALREADY_COMMITTED',{
+       idempotency_key:op.idempotency_key});
+   }
    return result('STOP_FOR_REVIEW','DURABLE_CLAIM_PENDING_UNKNOWN_OR_CONFLICT',{
-     idempotency_key:op.idempotency_key});
+     idempotency_key:op.idempotency_key,journal_review_required:true});
  }
  if(!reserveValid(lease)||lease.leaseUntilMs<=clock()+15000)
   return holdPendingBeforeDispatch(journal,op.idempotency_key,lease?.fenceToken,

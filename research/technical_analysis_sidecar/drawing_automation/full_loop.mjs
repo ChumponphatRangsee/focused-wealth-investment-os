@@ -87,12 +87,12 @@ export async function runFullLoopCandidate({
  };
  if(preflight.status==='BLOCKED'||preflight.status==='REVIEW_REQUIRED')
    return stop('DRAWING_PREFLIGHT_'+(preflight.reason??'REVIEW_REQUIRED'),summary);
- if(preflight.status==='NOOP')
+ if(preflight.status==='NOOP'&&release?.writer_enabled!==true)
    return Object.freeze({version:FULL_LOOP_VERSION,status:'NOOP',
       reason:'NO_NEW_CONFIRMED_BOS_CHOCH_AT_LAST_CLOSE',workspace_id:WORKSPACE,
       ...safety,chart_mutation:false,writer_enabled:false,proposals:[],...summary});
- if(preflight.status!=='PROPOSALS_READY'||preflight.actions.length<1||
-    preflight.actions.length>2)return stop('INVALID_DRAWING_PLAN',summary);
+ if(preflight.status!=='NOOP'&&(preflight.status!=='PROPOSALS_READY'||preflight.actions.length<1||
+    preflight.actions.length>2))return stop('INVALID_DRAWING_PLAN',summary);
  // No automatic write when the Cloud Writer release gate is absent.
  if(release?.writer_enabled!==true)
    return Object.freeze({version:FULL_LOOP_VERSION,status:'READY_BUT_WRITER_DISABLED',
@@ -109,7 +109,8 @@ export async function runFullLoopCandidate({
    preview:b.structure_preview,client:chart,journal,release,clock
  });
  return Object.freeze({version:FULL_LOOP_VERSION,status:out.status,
-   reason:out.reason,workspace_id:WORKSPACE,...safety,
+   reason:out.reason,workspace_id:WORKSPACE,
+   journal_review_required:out.journal_review_required===true,...safety,
    chart_mutation:out.status==='RECORDED_AND_VERIFIED',
    // Do not advertise a live enabled writer when its own provider-scope or
    // durable-dispatch gate has just blocked the attempted operation.
