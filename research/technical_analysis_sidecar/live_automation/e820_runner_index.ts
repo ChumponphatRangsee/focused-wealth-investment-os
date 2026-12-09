@@ -4,6 +4,7 @@
 // This function is NEVER an OpenMarket writer, broker client or scheduler.
 // No tables, Postgres functions, Cron or market price writes.
 import postgres from 'npm:postgres@3.4.3';
+import {runAuthDiagnostics} from './e841_auth_diagnostics.ts';
 import {readProductionLifecycle} from './e837_live_lifecycle.mjs';
 import {
   RUNNER_VERSION,UPSTREAM,TOKEN_VAULT_NAME,GATEWAY_VAULT_NAME,validBody,jwtShape,
@@ -58,7 +59,8 @@ Deno.serve(async(req:Request)=>{
     if(raw.length>1024)throw new Error('TOO_LARGE');
     parsed=JSON.parse(raw);
   }catch{return reply(400,block('INVALID_JSON_BODY'))}
-  if(!validBody(parsed))return reply(400,block('LIVE_READONLY_ONCE_ONLY'));
+  const authDiagnostics=parsed!==null&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.keys(parsed).length===1&&(parsed as Record<string,unknown>).mode==='AUTH_DIAGNOSTICS_ONCE';
+  if(!authDiagnostics&&!validBody(parsed))return reply(400,block('LIVE_READONLY_ONCE_ONLY'));
   // Reject malformed/missing headers before opening any database connection.
   // New Vault token is exactly 32 secure random bytes encoded as 64 hex chars.
   const provided=req.headers.get('x-fwios-e820-runner-token')||'';
@@ -79,6 +81,7 @@ Deno.serve(async(req:Request)=>{
   }catch{return reply(503,block('RUNNER_VAULT_READ_FAILED'))}
   if(!timingSafeEqual(provided,expected))
     return reply(403,block('RUNNER_SERVICE_AUTH_REQUIRED'));
+  if(authDiagnostics)return reply(200,await runAuthDiagnostics());
 
   // Legacy anon JWT is a public, project-enabled credential used only
   // to pass the E8.19 JWT gateway. The Edge runtime does NOT reliably
