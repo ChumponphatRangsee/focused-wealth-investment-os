@@ -9,12 +9,13 @@ import {createPinnedSidecarSource} from './live_source_reader.mjs';
 import {runFullLoopCandidate} from './full_loop.mjs';
 import {createCloudChartReadOnly} from './cloud_chart_reader.mjs';
 import {releaseVerificationAllowed} from './writer.mjs';
+import {MCP_V2_PROFILE,isMcpV2,authReleaseAllowed,validBindingForRelease} from './mcp_v2_evidence.mjs';
 import {preflightNativeVerifier,commitObservedReceipt} from './e841_native_verifier_connection.mjs';
 
-type Binding={agentId:string;credentialId:string;scopes:string[];expiresAtMs:number};
+type Binding={agentId:string;credentialId:string;scopes?:string[];expiresAtMs?:number;kind?:string;workspaceId?:string;observedAtMs?:number;tools?:readonly string[];provider_credential_id_status?:string;provider_scope_status?:string;provider_expiry_status?:string};
+export type VerifyBinding=(token:string)=>Promise<Binding>;
 type Provenance={engineSha:string;analysisId:string};
 type Release=Record<string,unknown>;
-type VerifyBinding=(token:string)=>Promise<Binding>;
 // Deployment-owned verifier port, NOT a caller-provided receipt API.
 // The verifier independently checks its native role and provider readback before
 // invoking its separate E841 COMMIT connection. A local function that merely
@@ -36,16 +37,8 @@ function fullRelease(r:Release|undefined){
  return r?.writer_enabled===true&&r.user_chart_write_approval===true&&
    r.release_gate_passed===true&&r.scope==='FWIOS_BTC_BOS_CHOCH_ADD_ONLY'&&
    r.workspace_id===WORKSPACE&&releaseVerificationAllowed(r)&&
-   r.provider_scope_binding_verified===true&&r.cloud_agent_identity_verified===true&&
-   r.trade_scope_excluded_verified===true&&r.durable_dispatch_barrier_verified===true&&
+   authReleaseAllowed(r)&&r.durable_dispatch_barrier_verified===true&&
    r.single_writer_release_approved===true;
-}
-function validBinding(b:Binding){
- return typeof b?.agentId==='string'&&/^[A-Za-z0-9_.:@-]{8,128}$/.test(b.agentId)&&
-   typeof b?.credentialId==='string'&&/^[A-Za-z0-9_.:@-]{8,128}$/.test(b.credentialId)&&
-   Array.isArray(b.scopes)&&b.scopes.includes('mcp:read')&&b.scopes.includes('mcp:chart')&&
-   !b.scopes.includes('mcp:trade')&&Number.isSafeInteger(b.expiresAtMs)&&
-   b.expiresAtMs>Date.now()+30000;
 }
 const sha256=async(raw:string)=>Array.from(new Uint8Array(await crypto.subtle.digest(
  'SHA-256',new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -59,7 +52,7 @@ async function connectReleasedPorts({token,verifyBinding,verifier,provenance,rel
 }){
  if(!fullRelease(release))throw Error('EXISTING_RELEASE_CONTRACT_NOT_SATISFIED');
  const binding=await verifyBinding(token);
- if(!validBinding(binding))throw Error('PROVIDER_BINDING_UNVERIFIED');
+ if(!validBindingForRelease(binding,release))throw Error('PROVIDER_BINDING_UNVERIFIED');
  const v=await verifier.preflight();
  if(v?.status!=='NATIVE_VERIFIER_READY'||v.role!=='fwios_chart_receipt_verifier'||
     v.workspace_id!==WORKSPACE||v.agent_id!==binding.agentId||
@@ -68,11 +61,11 @@ async function connectReleasedPorts({token,verifyBinding,verifier,provenance,rel
  try{
    let observed:any=null,permit:any=null,commitAttempted=false;
    const transport=createCloudChartAddTransport({
-     token,
+     token,release,
      verifyBinding:async(presented:string)=>{
        if(presented!==token)throw Error('TOKEN_BINDING_MISMATCH');
        const current=await verifyBinding(presented);
-       if(!validBinding(current)||current.agentId!==binding.agentId||
+       if(!validBindingForRelease(current,release)||current.agentId!==binding.agentId||
           current.credentialId!==binding.credentialId)
          throw Error('PROVIDER_BINDING_CHANGED');
        return current;
@@ -86,7 +79,7 @@ async function connectReleasedPorts({token,verifyBinding,verifier,provenance,rel
    const chart=Object.freeze({
      kind:'APPROVED_SERVER_OPENMARKET_MCP_CHART',
      authVerified:true,workspaceId:WORKSPACE,agentId:binding.agentId,
-     scopes:Object.freeze([...binding.scopes]),
+     ...(isMcpV2(release)?{mcpEvidence:binding}:{scopes:Object.freeze([...(binding.scopes??[])])}),
      show:transport.show,list:transport.list,
      async add(action:any){
        if(observed)throw Error('ADD_ALREADY_OBSERVED_NO_RETRY');
@@ -150,7 +143,7 @@ export async function runE841NativeWriterCandidate({
  let ports:Awaited<ReturnType<typeof connectReleasedPorts>>|undefined;
  try{
    const pinned=createPinnedSidecarSource({sourceJwt,probeToken});
-   const chart=createCloudChartReadOnly({token:chartToken});
+   const chart=createCloudChartReadOnly({token:chartToken,mcpV2:isMcpV2(release)});
    // Pin one actual source response within this invocation so that the
    // immutable journal analysis ID cannot silently change between preflight
    // and the existing guarded writer's independent chart recheck.
@@ -199,7 +192,7 @@ export async function runE841SingleRuntime({
  sourceJwt:string;probeToken:string;chartToken:string;release:Release;
  verifyBinding:VerifyBinding;engineSha:string
 }){
- if(release?.release_profile!=='SIMPLIFIED_MVP_V1'||!fullRelease(release))
+ if(!['SIMPLIFIED_MVP_V1',MCP_V2_PROFILE].includes(String(release?.release_profile))||!fullRelease(release))
   return blocked('MVP_RELEASE_NOT_ADOPTED_OR_VERIFIED');
  if(typeof verifyBinding!=='function'||chartToken!==Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN'))
   return blocked('MVP_PROVIDER_BINDING_OR_TOKEN_UNAVAILABLE');
