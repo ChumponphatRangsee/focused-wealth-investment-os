@@ -112,3 +112,72 @@ test('stale source and wrong workspace identity block before lease',async()=>{
  const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
  assert.equal(r.status,'BLOCKED');assert.equal(e.calls.reserve,0);
 });
+
+test('E8.23 rejects unverified provider-agent binding despite advertised chart tool',async()=>{
+ const e=env();
+ delete e.release.provider_scope_binding_verified;
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'BLOCKED');
+ assert.equal(r.reason,'E823_PROVIDER_CHART_ONLY_IDENTITY_NOT_ATTESTED');
+ assert.equal(e.calls.show,0);
+ assert.equal(e.calls.reserve,0);
+ assert.equal(e.calls.dispatch,0);
+ assert.equal(e.calls.add,0);
+});
+test('E8.23 fails closed if durable DISPATCH port is absent',async()=>{
+ const e=env();
+ delete e.journal.markDispatched;
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'BLOCKED');
+ assert.equal(r.reason,'DURABLE_ATOMIC_IDEMPOTENCY_OR_FENCING_NOT_AVAILABLE');
+ assert.equal(e.calls.reserve,0);assert.equal(e.calls.add,0);
+});
+test('E8.23 persists exact action intent in reserve and dispatch',async()=>{
+ const e=env(),baseReserve=e.journal.reserve,baseDispatch=e.journal.markDispatched;
+ let first;
+ e.journal.reserve=async args=>{first=args;return baseReserve(args)};
+ e.journal.markDispatched=async args=>{
+   assert.equal(args.key,first.key);
+   assert.deepEqual(args.action,first.action);
+   assert.equal(args.expectedWorkspaceVersion,first.expectedWorkspaceVersion);
+   assert.equal(args.action.tool,'HorizontalLine');
+   assert.equal(args.action.anchors.length,1);
+   return baseDispatch(args);
+ };
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'RECORDED_AND_VERIFIED',r.reason);
+ assert.equal(e.calls.dispatch,1);assert.equal(e.calls.add,1);
+});
+test('E8.23 dispatch false ack quarantines without any chart ADD',async()=>{
+ const e=env();
+ e.journal.markDispatched=async()=>{e.calls.dispatch++;return {ok:false,status:'PENDING'};};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.reason,'DURABLE_DISPATCH_ACK_INVALID_NO_ADD');
+ assert.equal(e.calls.dispatch,1);assert.equal(e.calls.unknown,1);
+ assert.equal(e.calls.add,0);assert.equal(e.calls.commit,0);
+});
+test('E8.23 dispatch transport error quarantines and never tries ADD',async()=>{
+ const e=env();
+ e.journal.markDispatched=async()=>{e.calls.dispatch++;throw Error('DB timeout')};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.reason,'DURABLE_DISPATCH_ACK_UNKNOWN_NO_ADD');
+ assert.equal(e.calls.unknown,1);assert.equal(e.calls.add,0);
+});
+test('E8.23 stale fenced dispatch ack never permits ADD',async()=>{
+ const e=env();
+ e.journal.markDispatched=async()=>({ok:true,status:'DISPATCHED',fenceToken:'fence:WRONGTOKEN00000'});
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.reason,'DURABLE_DISPATCH_ACK_INVALID_NO_ADD');
+ assert.equal(e.calls.add,0);
+});
+test('E8.23 verified identity is still insufficient without single-writer release',async()=>{
+ const e=env();
+ e.release.single_writer_release_approved=false;
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'BLOCKED');
+ assert.equal(r.reason,'E823_PROVIDER_DISPATCH_AND_SINGLE_WRITER_NOT_RELEASED');
+ assert.equal(e.calls.add,0);
+});
