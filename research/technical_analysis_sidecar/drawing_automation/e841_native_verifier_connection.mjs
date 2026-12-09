@@ -1,5 +1,6 @@
 // E8.41 native verifier port for the already deployed E841 private COMMIT API.
-// Run only in an independently controlled, released verifier process.
+// Run only in a released server runtime. The MVP uses a separate native DB
+// role and independent provider readback within the same invocation.
 // No public endpoint, writer-role fallback, provider-scope fabrication or retry.
 // The supplied binding resolver MUST be provider-authoritative server code.
 // Observed ACK evidence must come from the trusted authenticated ADD path,
@@ -7,6 +8,7 @@
 // here, but is not a provider-signed ACK or a substitute for identity attestation.
 import postgres from 'npm:postgres@3.4.3';
 import {createCloudChartReadOnly} from './cloud_chart_reader.mjs';
+import {releaseVerificationAllowed} from './writer.mjs';
 const W='Bff6ymmQ';
 const ROLE='fwios_chart_receipt_verifier';
 const fields=['kind','workspace_id','event_key','action_sha256','fence','credential_id','agent_id',
@@ -22,7 +24,7 @@ const fresh=r=>safe(r.observed_at_ms)&&r.observed_at_ms<=Date.now()&&Date.now()-
 function releaseOk(r){
  return r?.writer_enabled===true&&r.user_chart_write_approval===true&&
  r.release_gate_passed===true&&r.scope==='FWIOS_BTC_BOS_CHOCH_ADD_ONLY'&&r.workspace_id===W&&
- r.concurrency_verified===true&&r.recovery_verified===true&&r.provider_scope_binding_verified===true&&
+ releaseVerificationAllowed(r)&&r.provider_scope_binding_verified===true&&
  r.cloud_agent_identity_verified===true&&r.trade_scope_excluded_verified===true&&
  r.durable_dispatch_barrier_verified===true&&r.single_writer_release_approved===true;
 }
@@ -83,7 +85,7 @@ function openVerifierSql(dsn){
  return postgres(dsn,{max:1,prepare:false,connect_timeout:5,idle_timeout:10,
     ssl:{rejectUnauthorized:true},connection:{statement_timeout:'5000',lock_timeout:'2000'}});
 }
-// Preflight from the verifier's own separately controlled process before the
+// Preflight using the verifier's own restricted native connection before the
 // writer reserves or dispatches. No writes; never return credential values.
 export async function preflightNativeVerifier({verifyBinding,release}={}){
  if(!releaseOk(release)||typeof verifyBinding!=='function')return stop('VERIFIER_RELEASE_OR_BINDING_UNAVAILABLE');
@@ -102,7 +104,7 @@ export async function preflightNativeVerifier({verifyBinding,release}={}){
  }catch{return stop('NATIVE_VERIFIER_PREFLIGHT_FAILED_NO_RETRY')}
  finally{if(sql)await sql.end({timeout:5}).catch(()=>{})}
 }
-// Separate server-only process entry, not an HTTP endpoint. No connection
+// Server-only verifier function, not an HTTP endpoint. No connection
 // before the independent release record and actual provider binding exist.
 export async function commitObservedReceipt({observed,verifyBinding,release}={}){
  if(!releaseOk(release)||typeof verifyBinding!=='function')return stop('VERIFIER_RELEASE_OR_BINDING_UNAVAILABLE');
