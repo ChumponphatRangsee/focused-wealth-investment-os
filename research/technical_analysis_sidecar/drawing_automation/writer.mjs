@@ -66,13 +66,23 @@ const ambiguousDispatch=(key,reason)=>result('STOP_FOR_REVIEW',reason,{
  * - explicit per-release authorization, and isolated cloud execution identity.
  * This module itself does not request/hold/manage tokens.
  */
+// Legacy release remains supported; MVP deferral is explicit, never a fake PASS.
+// Adoption is a trusted server-side release decision, not a request flag.
+export function releaseVerificationAllowed(release){
+ if(release?.release_profile==='SIMPLIFIED_MVP_V1')
+  return release.mvp_release_adopted===true &&
+   release.concurrency_status==='DEFERRED_NOT_VERIFIED' &&
+   release.recovery_status==='DEFERRED_NOT_VERIFIED' &&
+   release.extended_testing_status==='DEFERRED_NOT_VERIFIED';
+ return release?.concurrency_verified===true&&release?.recovery_verified===true;
+}
+
 export async function executeBoundedOnce({preview,client,journal,release,clock=Date.now}={}){
  if(typeof clock!=='function')return fail('NO_CLOCK');
  if(release?.writer_enabled!==true)return fail('CLOUD_CHART_WRITER_DISABLED');
  if(release?.user_chart_write_approval!==true||release?.release_gate_passed!==true||
    release?.scope!=='FWIOS_BTC_BOS_CHOCH_ADD_ONLY'||
-   release?.workspace_id!==WORKSPACE||release?.concurrency_verified!==true||
-   release?.recovery_verified!==true)return fail('PRODUCTION_WRITE_AUTHORIZATION_INCOMPLETE');
+   release?.workspace_id!==WORKSPACE||!releaseVerificationAllowed(release))return fail('PRODUCTION_WRITE_AUTHORIZATION_INCOMPLETE');
  // E8.23: these must originate from *independent provider* scope/agent
  // attestation and an operator-reviewed deployment record, NEVER from
  // tools/list, chart_show, an HTTP body, or the adapter's own booleans.
