@@ -60,6 +60,53 @@ function validateAdd(a){
     style:{color,lineWidth:2,lineStyle},narration:'FWIOS BTC closed-candle structure only; '+match[1]+'; '+eventKey};
 }
 
+// Documented provider ADD result: ok=true, drawingId and version.
+// Require an independently read saved workspace + drawing attribution from
+// the same authenticated MCP connection. This is observed HTTPS evidence,
+// NOT a provider-signed receipt and NOT a database COMMIT authorization.
+function memberIds(w){
+ if(w?.workspaceId!==WORKSPACE||!Number.isSafeInteger(w.version)||!Array.isArray(w.drawings))
+   codeError('WORKSPACE_MEMBERSHIP_UNVERIFIED');
+ const ids=w.drawings.map(x=>x?.drawingId);
+ if(ids.some(id=>typeof id!=='string'||id.length<8)||new Set(ids).size!==ids.length)
+   codeError('WORKSPACE_MEMBERSHIP_UNVERIFIED');
+ return ids;
+}
+function confirmReadback({before,after,listing,response,action,binding,permit}){
+ const oldIds=memberIds(before),newIds=memberIds(after);
+ if(response?.ok!==true||typeof response.drawingId!=='string'||
+    !/^[A-Za-z0-9_-]{8,128}$/.test(response.drawingId)||
+    !Number.isSafeInteger(response.version)||response.version<=before.version||
+    before.version!==permit.expectedWorkspaceVersion||after.version!==response.version||
+    oldIds.includes(response.drawingId)||newIds.length!==oldIds.length+1||
+    !newIds.includes(response.drawingId)||!oldIds.every(id=>newIds.includes(id))||
+    listing?.workspaceId!==WORKSPACE||!Array.isArray(listing.marks)||
+    listing.marks.length!==newIds.length||
+    new Set(listing.marks.map(x=>x?.drawingId)).size!==newIds.length||
+    !newIds.every(id=>listing.marks.some(x=>x?.drawingId===id)))
+   codeError('ADD_READBACK_MEMBERSHIP_OR_VERSION_UNVERIFIED');
+ const matches=listing.marks.filter(x=>x?.text===action.text);
+ const mark=matches.length===1?matches[0]:null;
+ const saved=after.drawings.find(x=>x.drawingId===response.drawingId);
+ const sameMark=x=>x?.drawingId===response.drawingId&&x.chartIndex===action.chartIndex&&
+   x.tool==='HorizontalLine'&&x.text===action.text&&x.anchors?.length===1&&
+   x.anchors[0].time===action.anchors[0].time&&x.anchors[0].price===action.anchors[0].price;
+ if(!sameMark(mark)||!sameMark(saved)||mark.authorId!==binding.agentId||
+    !['self','peer'].includes(mark.authorKind)||
+    !['color','lineStyle','lineWidth'].every(k=>mark.style?.[k]===action.style[k]))
+   codeError('ADD_READBACK_IDENTITY_OR_CONTENT_UNVERIFIED');
+ return Object.freeze({
+   kind:'OPENMARKET_AUTHENTICATED_ACK_READBACK_V1',workspace_id:WORKSPACE,
+   event_key:action.eventKey,action_sha256:permit.hash,fence:permit.fence,
+   credential_id:binding.credentialId,agent_id:binding.agentId,
+   drawing_id:response.drawingId,expected_version:before.version,
+   acknowledged_version:response.version,observed_version:after.version,
+   chart_index:action.chartIndex,tool:'HorizontalLine',text:action.text,
+   anchors:action.anchors.map(a=>Object.freeze({...a})),style:Object.freeze({...action.style}),
+   author_kind:mark.authorKind,observed_at_ms:Date.now()
+ });
+}
+
 /** Server-owned configuration only; not a public request interface. */
 export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBinding,authorizeDispatch}={}){
  if(typeof token!=='string'||token.length<20||token.length>8192||
@@ -170,20 +217,29 @@ export function createCloudChartAddTransport({token,requestFetch=fetch,verifyBin
        !Number.isSafeInteger(binding.expiresAtMs)||binding.expiresAtMs<=Date.now())
        codeError('PROVIDER_BINDING_UNVERIFIED');
      await ready();
+     const before=await call('chart_show');
+     memberIds(before);
      const permit=await authorizeDispatch({action:normalized,agentId:binding.agentId,credentialId:binding.credentialId});
      if(!permit||permit.status!=='ADD_DISPATCHED'||permit.workspaceId!==WORKSPACE||
        permit.eventKey!==normalized.eventKey||typeof permit.fence!=='string'||
+       !/^[0-9a-f]{64}$/.test(permit.hash??'')||
+       permit.expectedWorkspaceVersion!==before.version||
        !Number.isSafeInteger(permit.leaseUntilMs)||permit.leaseUntilMs<=Date.now()+15000)
        codeError('DURABLE_DISPATCH_NOT_VERIFIED');
      if(attempted)codeError('ADD_ALREADY_ATTEMPTED_NO_RETRY');
      attempted=true;
      const {eventKey,...args}=normalized;
      const response=await call('chart_drawing_add',args);
-     if(typeof response.drawingId!=='string'||response.drawingId.length<8)
+     if(response?.ok!==true||typeof response.drawingId!=='string'||response.drawingId.length<8||
+        !Number.isSafeInteger(response.version)||response.version<=before.version)
        codeError('ADD_OUTCOME_UNKNOWN_NO_RETRY');
-     // This is provider acknowledgement only; not a verified receipt or COMMIT.
-     return Object.freeze({status:'PROVIDER_ACK_ONLY',drawingId:response.drawingId,
-       provider_receipt_verified:false,production_commit_allowed:false});
+     const [after,listing]=await Promise.all([call('chart_show'),call('chart_drawing_list')]);
+     const receipt=confirmReadback({before,after,listing,response,action:normalized,binding,permit});
+     // Readback evidence is not a signed receipt and cannot advance the journal
+     // while the approved durable COMMIT entrypoint is absent.
+     return Object.freeze({status:'PROVIDER_ACK_AND_READBACK_OBSERVED',
+       drawingId:response.drawingId,version:response.version,receipt,
+       provider_readback_verified:true,production_commit_allowed:false});
    }
  });
 }
