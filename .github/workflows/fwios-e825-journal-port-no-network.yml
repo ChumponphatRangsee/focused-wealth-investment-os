@@ -1,0 +1,35 @@
+name: FWIOS E8.25 Unreleased Journal Bridge and PRE-DISPATCH Safety
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/drawing_automation/writer.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/writer_test.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/full_loop_test.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/e825_journal_port_candidate.mjs'
+      - 'research/technical_analysis_sidecar/drawing_automation/e825_journal_port_candidate_test.mjs'
+      - '.github/workflows/fwios-e825-journal-port-no-network.yml'
+permissions:
+  contents: read
+jobs:
+  e825-journal-port-no-network:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Syntax-check writer and COPY-only adapter
+        run: |
+          node --check research/technical_analysis_sidecar/drawing_automation/writer.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/e825_journal_port_candidate.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/e825_journal_port_candidate_test.mjs
+          node --check research/technical_analysis_sidecar/drawing_automation/full_loop_test.mjs
+      - name: Prove pre-dispatch PENDING vs post-provider UNKNOWN; COPY-only port cannot write
+        run: |
+          node --test \
+            research/technical_analysis_sidecar/drawing_automation/writer_test.mjs \
+            research/technical_analysis_sidecar/drawing_automation/full_loop_test.mjs \
+            research/technical_analysis_sidecar/drawing_automation/e825_journal_port_candidate_test.mjs

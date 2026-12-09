@@ -10,7 +10,7 @@ const release=()=>({writer_enabled:true,user_chart_write_approval:true,release_g
   trade_scope_excluded_verified:true,durable_dispatch_barrier_verified:true,
   single_writer_release_approved:true});
 function env(){
- const x=fixtures();let calls={show:0,list:0,add:0,reserve:0,dispatch:0,unknown:0,commit:0,aborted:0};
+ const x=fixtures();let calls={show:0,list:0,add:0,reserve:0,hold:0,dispatch:0,unknown:0,commit:0,aborted:0};
  const agentId='agent:cloud-writer-test',claimed=new Set();
  const client={kind:'APPROVED_SERVER_OPENMARKET_MCP_CHART',authVerified:true,
   workspaceId:'Bff6ymmQ',scopes:['mcp:chart','mcp:read'],agentId,
@@ -30,6 +30,7 @@ function env(){
   atomicUniqueClaim:true,fenceEnforcedByWriter:true,
   async reserve({key}){calls.reserve++;if(claimed.has(key))return {acquired:false,status:'COMMITTED'};
    claimed.add(key);return {acquired:true,fenceToken:'fence:abcdefghijklmnop',leaseUntilMs:NOW+120000};},
+  async holdPending(){calls.hold++;return {ok:true,status:'PENDING'};},
   async markDispatched({fenceToken}){calls.dispatch++;return {ok:true,status:'DISPATCHED',fenceToken};},
   async markUnknown(){calls.unknown++;return {ok:true};},
   async markCommitted(){calls.commit++;return {ok:true};},
@@ -105,7 +106,8 @@ test('durable commit failure creates unknown state rather than success',async()=
 test('invalid/short atomic fencing lease prohibits drawing',async()=>{
  const e=env();e.journal.reserve=async()=>({acquired:true,fenceToken:'bad',leaseUntilMs:NOW+1000});
  const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
- assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');assert.equal(e.calls.add,0);
+ assert.equal(r.status,'STOP_FOR_REVIEW');assert.equal(r.outcome_phase,'PRE_DISPATCH');
+ assert.equal(e.calls.hold,1);assert.equal(e.calls.unknown,0);assert.equal(e.calls.add,0);
 });
 test('stale source and wrong workspace identity block before lease',async()=>{
  const e=env();e.x.preview.provider='okx';
@@ -152,25 +154,27 @@ test('E8.23 dispatch false ack quarantines without any chart ADD',async()=>{
  const e=env();
  e.journal.markDispatched=async()=>{e.calls.dispatch++;return {ok:false,status:'PENDING'};};
  const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
- assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.status,'STOP_FOR_REVIEW');
  assert.equal(r.reason,'DURABLE_DISPATCH_ACK_INVALID_NO_ADD');
- assert.equal(e.calls.dispatch,1);assert.equal(e.calls.unknown,1);
+ assert.equal(r.outcome_phase,'DISPATCH_ACK_AMBIGUOUS_PROVIDER_NOT_CALLED');
+ assert.equal(e.calls.dispatch,1);assert.equal(e.calls.unknown,0);
  assert.equal(e.calls.add,0);assert.equal(e.calls.commit,0);
 });
 test('E8.23 dispatch transport error quarantines and never tries ADD',async()=>{
  const e=env();
  e.journal.markDispatched=async()=>{e.calls.dispatch++;throw Error('DB timeout')};
  const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
- assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.status,'STOP_FOR_REVIEW');
  assert.equal(r.reason,'DURABLE_DISPATCH_ACK_UNKNOWN_NO_ADD');
- assert.equal(e.calls.unknown,1);assert.equal(e.calls.add,0);
+ assert.equal(e.calls.unknown,0);assert.equal(e.calls.add,0);
 });
 test('E8.23 stale fenced dispatch ack never permits ADD',async()=>{
  const e=env();
  e.journal.markDispatched=async()=>({ok:true,status:'DISPATCHED',fenceToken:'fence:WRONGTOKEN00000'});
  const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
- assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.status,'STOP_FOR_REVIEW');
  assert.equal(r.reason,'DURABLE_DISPATCH_ACK_INVALID_NO_ADD');
+ assert.equal(e.calls.unknown,0);
  assert.equal(e.calls.add,0);
 });
 test('E8.23 verified identity is still insufficient without single-writer release',async()=>{
@@ -180,4 +184,52 @@ test('E8.23 verified identity is still insufficient without single-writer releas
  assert.equal(r.status,'BLOCKED');
  assert.equal(r.reason,'E823_PROVIDER_DISPATCH_AND_SINGLE_WRITER_NOT_RELEASED');
  assert.equal(e.calls.add,0);
+});
+
+test('E8.25 second chart read failure holds PENDING, never emits UNKNOWN before ADD',async()=>{
+ const e=env(),original=e.client.show;
+ e.client.show=async()=>{const res=await original();if(e.calls.show===2)throw Error('disconnected');return res;};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'STOP_FOR_REVIEW');
+ assert.equal(r.reason,'PRE_WRITE_RECHECK_UNAVAILABLE');
+ assert.equal(r.outcome_phase,'PRE_DISPATCH');
+ assert.equal(r.pending_hold_verified,true);
+ assert.equal(e.calls.hold,1);
+ assert.equal(e.calls.dispatch,0);assert.equal(e.calls.add,0);assert.equal(e.calls.unknown,0);
+});
+test('E8.25 failed abort verification keeps PENDING under review',async()=>{
+ const e=env(),original=e.client.show;
+ e.client.show=async()=>{const x=await original();if(e.calls.show===2)x.version++;return x;};
+ e.journal.markAborted=async()=>{e.calls.aborted++;return {ok:false}};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'STOP_FOR_REVIEW');
+ assert.equal(r.reason,'JOURNAL_ABORT_NOT_CONFIRMED');
+ assert.equal(e.calls.aborted,1);assert.equal(e.calls.hold,1);
+ assert.equal(e.calls.unknown,0);assert.equal(e.calls.dispatch,0);assert.equal(e.calls.add,0);
+});
+test('E8.25 missing holdPending port blocks before any claim',async()=>{
+ const e=env();delete e.journal.holdPending;
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'BLOCKED');
+ assert.equal(r.reason,'DURABLE_ATOMIC_IDEMPOTENCY_OR_FENCING_NOT_AVAILABLE');
+ assert.equal(e.calls.reserve,0);assert.equal(e.calls.add,0);
+});
+test('E8.25 PENDING hold unverifiable returns STOP without claiming persistence',async()=>{
+ const e=env();e.journal.reserve=async()=>({acquired:true,
+  fenceToken:'fence:abcdefghijklmnop',leaseUntilMs:NOW+1000});
+ e.journal.holdPending=async()=>{e.calls.hold++;throw Error('db unavailable')};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'STOP_FOR_REVIEW');
+ assert.equal(r.reason,'PRE_DISPATCH_PENDING_HOLD_NOT_VERIFIED_NO_ADD');
+ assert.equal(r.pending_hold_verified,false);
+ assert.equal(e.calls.hold,1);assert.equal(e.calls.unknown,0);assert.equal(e.calls.add,0);
+});
+test('E8.25 unknown post-provider journal is not falsely confirmed if write fails',async()=>{
+ const e=env();e.client.add=async()=>{e.calls.add++;throw Error('lost OpenMarket response')};
+ e.journal.markUnknown=async()=>{e.calls.unknown++;throw Error('DB timeout')};
+ const r=await executeBoundedOnce({...e,preview:e.x.preview,clock});
+ assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.outcome_phase,'AFTER_PROVIDER_CALL');
+ assert.equal(r.unknown_journal_verified,false);
+ assert.equal(e.calls.add,1);assert.equal(e.calls.unknown,1);
 });

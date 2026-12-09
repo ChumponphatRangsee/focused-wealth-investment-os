@@ -5,7 +5,7 @@ import {fixtures,NOW} from './plan_test.mjs';
 const clock=()=>NOW;
 const clone=x=>structuredClone(x);
 function setup(){
- const f=fixtures(),counts={source:0,show:0,list:0,add:0,claim:0,dispatch:0,commit:0,unknown:0};
+ const f=fixtures(),counts={source:0,show:0,list:0,add:0,claim:0,hold:0,dispatch:0,commit:0,unknown:0};
  const body={
   version:'fwios-e81-sidecar-v6-bridge-v1',mode:'MANUAL_READ_ONLY_STRUCTURE_CANDIDATE',
   status:'READY_FOR_MANUAL_READ_ONLY_REVIEW',asset:'BTC',provider:'bybit',
@@ -46,6 +46,7 @@ function setup(){
   async reserve({key}){counts.claim++;if(claimed.has(key))return {acquired:false,status:'COMMITTED'};
    claimed.add(key);return {acquired:true,fenceToken:'fence:abcdefghijklmnop',
     leaseUntilMs:NOW+120000};},
+  async holdPending(){counts.hold++;return {ok:true,status:'PENDING'};},
   async markDispatched({fenceToken}){counts.dispatch++;return {ok:true,status:'DISPATCHED',fenceToken};},
   async markUnknown(){counts.unknown++;return {ok:true};},
   async markAborted(){return {ok:true};},
@@ -200,9 +201,9 @@ test('E8.23 full loop quarantines missing durable dispatch ack before sending ch
  const e=setup();
  e.journal.markDispatched=async()=>({ok:false,status:'PENDING'});
  const r=await run(e);
- assert.equal(r.status,'UNKNOWN_OUTCOME_REVIEW_REQUIRED');
+ assert.equal(r.status,'STOP_FOR_REVIEW');
  assert.equal(r.writer_enabled,false);
  assert.equal(r.chart_mutation,false);
  assert.equal(e.counts.add,0);
- assert.equal(e.counts.unknown,1);
+ assert.equal(e.counts.unknown,0);
 });
