@@ -10,6 +10,7 @@
 import postgres from 'npm:postgres@3.4.3';
 import {runE841SingleRuntime,type VerifyBinding} from './e841_native_writer_runtime.ts';
 import {createMcpV2Resolver} from './mcp_v2_evidence.mjs';
+import {runHistoricalPreflight} from './e841_historical_preflight.ts';
 import {runAuthDiagnostics,runProviderIdentityDiagnostics} from '../live_automation/e841_auth_diagnostics.ts';
 import {readProductionLifecycle} from '../live_automation/e837_live_lifecycle.mjs';
 import {
@@ -85,7 +86,8 @@ export function serveE841MvpRunner(config:RuntimeConfig){
   const authDiagnostics=parsed!==null&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.keys(parsed).length===1&&(parsed as Record<string,unknown>).mode==='AUTH_DIAGNOSTICS_ONCE';
   const providerIdentity=parsed!==null&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.keys(parsed).length===1&&(parsed as Record<string,unknown>).mode==='PROVIDER_IDENTITY_ONCE';
   const pinEnrollment=allowPinEnrollment&&parsed!==null&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.keys(parsed).length===1&&(parsed as Record<string,unknown>).mode==='MCP_V2_PIN_ENROLL_ONCE';
-  if(!fullLoop&&!authDiagnostics&&!providerIdentity&&!pinEnrollment&&!validBody(parsed))return reply(400,block('REQUEST_MODE_NOT_ALLOWED'));
+  const historicalPreflight=parsed!==null&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.keys(parsed).length===1&&(parsed as Record<string,unknown>).mode==='MCP_V2_HISTORICAL_PREFLIGHT_ONCE';
+  if(!fullLoop&&!authDiagnostics&&!providerIdentity&&!pinEnrollment&&!historicalPreflight&&!validBody(parsed))return reply(400,block('REQUEST_MODE_NOT_ALLOWED'));
   // Reject malformed/missing headers before opening any database connection.
   // New Vault token is exactly 32 secure random bytes encoded as 64 hex chars.
   const provided=req.headers.get('x-fwios-e820-runner-token')||'';
@@ -156,6 +158,14 @@ export function serveE841MvpRunner(config:RuntimeConfig){
   // The same existing E820 service token and gateway JWT were authenticated.
   // A server-side kill switch, reviewed release and live provider resolver are
   // all required. The HTTP body supplies no credentials, actions or release.
+  if(historicalPreflight){
+    try{
+      const pins=await db.unsafe('SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name=$1',[PIN_NAME]);
+      if(pins.length!==1||typeof pins[0].decrypted_secret!=='string'||typeof engineSha!=='string')return reply(503,block('HISTORICAL_PREFLIGHT_CONFIG_UNAVAILABLE'));
+      const out=await runHistoricalPreflight({sourceJwt:gatewayJwt,probeToken:Deno.env.get('FWIOS_TA_PROBE_TOKEN')||'',chartToken:Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'',pin:pins[0].decrypted_secret,engineSha,release:trustedRelease});
+      return reply(out.status==='HISTORICAL_PREFLIGHT_VERIFIED'?200:409,out);
+    }catch{return reply(409,block('HISTORICAL_PREFLIGHT_FAILED_NO_RETRY'))}
+  }
   if(fullLoop){
     // Private Vault configuration is read only after the existing service
     // authentication. Explicit env false is an additional emergency stop.
