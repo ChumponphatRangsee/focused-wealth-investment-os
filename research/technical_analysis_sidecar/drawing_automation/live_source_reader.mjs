@@ -76,6 +76,7 @@ const blocked=(reason)=>Object.freeze({
  * checked by the deployed gateway/handler. The consumer rejects non-200 and
  * invalid payload, and may not treat this adapter as a chart writer grant.
  */
+/** @param {{sourceJwt?:string,probeToken?:string,requestFetch?:typeof fetch}} [options] */
 export function createPinnedSidecarSource({
  sourceJwt,probeToken,requestFetch=fetch
 }={}){

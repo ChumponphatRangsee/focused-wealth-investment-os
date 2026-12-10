@@ -11,6 +11,15 @@ const isObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const namesSafe=a=>Array.isArray(a)&&a.length<=250&&a.every(x=>typeof x==='string'&&x.length<=160);
 const trading=n=>/(^|[_:/.-])(trade|order|broker|buy|sell|position)([_:/.-]|$)/i.test(n);
 const codeError=reason=>{throw Error(reason);};
+// A new provider metadata shape is not silently ignored: stop for review.
+// In the currently observed protocol these fields are absent; do not invent them.
+function checkV2Metadata(x){
+ const parts=[x,x?._meta,x?.auth,x?.authorization,x?.serverInfo].filter(isObject);
+ const keys=['credentialId','credential_id','tokenId','token_id','scopes','scope','expiresAtMs','expiresAt','expires_at','exp','revoked','revokedAt','revoked_at','active','agentId','agent_id'];
+ if(parts.some(p=>keys.some(k=>Object.hasOwn(p,k))))codeError('MCP_V2_PROVIDER_METADATA_CHANGED_REVIEW');
+}
+const V2_PEER='agent:e8b104a7-94d0-4370-9d2a-34e9da14b960';
+
 async function boundedText(response,maximum){
  const length=Number(response.headers?.get('content-length')||0);
  if(!Number.isFinite(length)||length>maximum)codeError('MCP_RESPONSE_TOO_LARGE');
@@ -42,15 +51,15 @@ function unwrap(raw,contentType,id){
  if(!msg||!isObject(msg.result)||msg.error)codeError('MCP_RESPONSE_INVALID');
  return msg.result;
 }
-/** @param {{token?:string,requestFetch?:typeof fetch}} [options] */
-export function createCloudChartReadOnly({token,requestFetch=fetch}={}){
+/** @param {{token?:string,requestFetch?:typeof fetch,mcpV2?:boolean}} [options] */
+export function createCloudChartReadOnly({token,requestFetch=fetch,mcpV2=false}={}){
  if(typeof token!=='string'||token.length<20||token.length>8192||
     typeof requestFetch!=='function')codeError('SERVER_OPENMARKET_TOKEN_UNAVAILABLE');
  let requestId=1;let startup;
  async function rpc(method,params,session){
    if(!['initialize','notifications/initialized','tools/list','tools/call'].includes(method))
      codeError('MCP_METHOD_BLOCKED');
-   if(method==='tools/call'&&!['chart_show','chart_drawing_list'].includes(params?.name))
+   if(method==='tools/call'&&!['chart_show','chart_drawing_list',...(mcpV2?['chart_status']:[])].includes(params?.name))
      codeError('MCP_TOOL_BLOCKED');
    const notify=method==='notifications/initialized';
    const id=requestId++;
@@ -80,6 +89,7 @@ export function createCloudChartReadOnly({token,requestFetch=fetch}={}){
  async function initialize(){
    const r=await rpc('initialize',{protocolVersion:PROTOCOL,capabilities:{},
      clientInfo:{name:'fwios-e819-cloud-readonly',version:'1.0.0'}});
+   if(mcpV2)checkV2Metadata(r.data);
    const version=r.data.protocolVersion;
    if(typeof version!=='string'||!/^20\d{2}-\d\d-\d\d$/.test(version))
      codeError('MCP_PROTOCOL_UNEXPECTED');
@@ -87,7 +97,7 @@ export function createCloudChartReadOnly({token,requestFetch=fetch}={}){
      codeError('MCP_SESSION_ID_INVALID');
    const s={protocolVersion:version,sessionId:r.sessionId};
    await rpc('notifications/initialized',undefined,s);
-   const tools=new Set();let cursor;let page=0;
+   const tools=new Set(),seenCursors=new Set();let cursor;let page=0;
    do{
      const t=(await rpc('tools/list',cursor?{cursor}:{},s)).data;
      if(!Array.isArray(t.tools)||t.tools.length>250)codeError('MCP_TOOLS_INVALID');
@@ -101,14 +111,16 @@ export function createCloudChartReadOnly({token,requestFetch=fetch}={}){
      // Both no-cursor and explicitly empty cursor indicate final page.
      const next=t.nextCursor??t.next_cursor??null;
      if(next!==null&&next!==undefined&&
-       (typeof next!=='string'||next.length<1||next.length>4096||next===cursor))
+       (typeof next!=='string'||next.length<1||next.length>4096||seenCursors.has(next)))
        codeError('MCP_CURSOR_INVALID');
+     if(next)seenCursors.add(next);
      cursor=next||undefined;
      page++;
      if(page>8||(cursor&&page>=8))codeError('MCP_TOOL_DISCOVERY_INCOMPLETE');
    }while(cursor);
    if(!tools.has('chart_show')||!tools.has('chart_drawing_list'))
      codeError('MCP_READ_TOOLS_NOT_ADVERTISED');
+   if(mcpV2&&(!tools.has('chart_status')||!tools.has('chart_drawing_add')))codeError('MCP_V2_REQUIRED_TOOLS_MISSING');
    return s;
  }
  // Startup promise is shared across concurrent show/list calls.
@@ -116,7 +128,7 @@ export function createCloudChartReadOnly({token,requestFetch=fetch}={}){
  async function call(name){
    const session=await ready();
    const r=(await rpc('tools/call',{
-     name,arguments:{workspaceId:WORKSPACE}
+     name,arguments:name==='chart_status'?{}:{workspaceId:WORKSPACE}
    },session)).data;
    if(r.isError===true)codeError('MCP_READ_TOOL_ERROR');
    let data=r.structuredContent;
@@ -130,12 +142,17 @@ export function createCloudChartReadOnly({token,requestFetch=fetch}={}){
      }
    }
    data=data?.data??data;
+   if(name==='chart_status'&&mcpV2){
+     if(!isObject(data)||data.peerId!==V2_PEER||data.activeWorkspaceId!==WORKSPACE)codeError('MCP_V2_PEER_OR_WORKSPACE_CHANGED');
+     checkV2Metadata(data);return data;
+   }
    if(!isObject(data)||data.workspaceId!==WORKSPACE)
      codeError('MCP_WORKSPACE_READ_MISMATCH');
    return data;
  }
  return Object.freeze({
    workspaceId:WORKSPACE,
+   observeIdentity:async()=>mcpV2?call('chart_status'):codeError('MCP_V2_NOT_ENABLED'),
    show:async(id)=>id===WORKSPACE?call('chart_show'):codeError('WRONG_WORKSPACE'),
    list:async(id)=>id===WORKSPACE?call('chart_drawing_list'):codeError('WRONG_WORKSPACE')
  });
