@@ -9,6 +9,7 @@
 // No tables, Postgres functions, Cron or market price writes.
 import postgres from 'npm:postgres@3.4.3';
 import {runE841SingleRuntime,type VerifyBinding} from './e841_native_writer_runtime.ts';
+import {createMcpV2Resolver} from './mcp_v2_evidence.mjs';
 import {runAuthDiagnostics,runProviderIdentityDiagnostics} from '../live_automation/e841_auth_diagnostics.ts';
 import {readProductionLifecycle} from '../live_automation/e837_live_lifecycle.mjs';
 import {
@@ -16,6 +17,8 @@ import {
   timingSafeEqual,block,summarizeUpstream,MAX_UPSTREAM_BYTES
 } from '../live_automation/e820_runner_core.mjs';
 
+const PIN_NAME='fwios_e841_mcp_token_sha256';
+const ENABLE_NAME='fwios_e841_mvp_enabled';
 const dbUrl=Deno.env.get('SUPABASE_DB_URL');
 const db=dbUrl?postgres(dbUrl,{prepare:false,max:1}):null;
 const reply=(code:number,obj:Record<string,unknown>)=>
@@ -56,13 +59,15 @@ type RuntimeConfig={
   verifyBinding?:VerifyBinding;
   release:Readonly<Record<string,unknown>>;
   engineSha?:string;
+  allowPinEnrollment?:boolean;
 };
 // Only trusted deployment code can register this handler. Never construct
 // config from a request or from an unverified token payload.
 export function serveE841MvpRunner(config:RuntimeConfig){
  if(!config||typeof config.release!=='object')throw Error('REVIEWED_MVP_CONFIG_UNAVAILABLE');
  const trustedRelease=Object.freeze({...config.release});
- const verifyBinding=config.verifyBinding,engineSha=config.engineSha;
+ const engineSha=config.engineSha;
+ const allowPinEnrollment=config.allowPinEnrollment===true;
  Deno.serve(async(req:Request)=>{
   if(req.method!=='POST')return reply(405,block('POST_ONLY'));
   // Entire request must be a short, specific one-shot intent, not an
@@ -79,7 +84,8 @@ export function serveE841MvpRunner(config:RuntimeConfig){
     Object.keys(parsed).length===1&&(parsed as Record<string,unknown>).mode==='LIVE_FULL_LOOP_ONCE';
   const authDiagnostics=parsed!==null&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.keys(parsed).length===1&&(parsed as Record<string,unknown>).mode==='AUTH_DIAGNOSTICS_ONCE';
   const providerIdentity=parsed!==null&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.keys(parsed).length===1&&(parsed as Record<string,unknown>).mode==='PROVIDER_IDENTITY_ONCE';
-  if(!fullLoop&&!authDiagnostics&&!providerIdentity&&!validBody(parsed))return reply(400,block('REQUEST_MODE_NOT_ALLOWED'));
+  const pinEnrollment=allowPinEnrollment&&parsed!==null&&typeof parsed==='object'&&!Array.isArray(parsed)&&Object.keys(parsed).length===1&&(parsed as Record<string,unknown>).mode==='MCP_V2_PIN_ENROLL_ONCE';
+  if(!fullLoop&&!authDiagnostics&&!providerIdentity&&!pinEnrollment&&!validBody(parsed))return reply(400,block('REQUEST_MODE_NOT_ALLOWED'));
   // Reject malformed/missing headers before opening any database connection.
   // New Vault token is exactly 32 secure random bytes encoded as 64 hex chars.
   const provided=req.headers.get('x-fwios-e820-runner-token')||'';
@@ -102,6 +108,28 @@ export function serveE841MvpRunner(config:RuntimeConfig){
     return reply(403,block('RUNNER_SERVICE_AUTH_REQUIRED'));
   if(authDiagnostics)return reply(200,await runAuthDiagnostics());
   if(providerIdentity)return reply(200,await runProviderIdentityDiagnostics());
+  // Temporary, deployment-authorized, one-shot initial enrollment. The only
+  // input is the fixed intent; no caller credential or arbitrary Vault name.
+  // Never return/log the token or derived fingerprint. Unique Vault name
+  // prevents overwrite; existing pin is not automatically rotated.
+  if(pinEnrollment){
+    try{
+      const existing=await db.unsafe('SELECT count(*)::int as n FROM vault.secrets WHERE name=$1',[PIN_NAME]);
+      if(existing.length!==1||existing[0].n!==0)return reply(409,block('MCP_V2_PIN_ALREADY_PRESENT_OR_UNVERIFIED'));
+      const token=Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'';
+      if(token.length<20||token.length>8192)return reply(503,block('MCP_V2_TOKEN_UNAVAILABLE'));
+      const pin=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),b=>b.toString(16).padStart(2,'0')).join('');
+      // Initial enrollment only: verify exact reviewed peer/workspace and
+      // required discovery with current existing server credential.
+      await createMcpV2Resolver({expectedFingerprint:pin})(token);
+      const created=await db.unsafe('SELECT vault.create_secret($1,$2,$3) IS NOT NULL as created',
+       [pin,PIN_NAME,'FWIOS MCP V2 initial credential continuity pin; not a provider ID']);
+      if(created.length!==1||created[0].created!==true)return reply(409,block('MCP_V2_PIN_ENROLLMENT_UNCERTAIN'));
+      const check=await db.unsafe('SELECT decrypted_secret = $1 AS matches FROM vault.decrypted_secrets WHERE name=$2',[pin,PIN_NAME]);
+      if(check.length!==1||check[0].matches!==true)return reply(409,block('MCP_V2_PIN_READBACK_UNVERIFIED'));
+      return reply(200,{status:'MCP_V2_PIN_ENROLLED_AND_VERIFIED',chart_mutation:false,automatic_drawing:false,auto_trade:false,portfolio_mutation:false});
+    }catch{return reply(409,block('MCP_V2_PIN_ENROLLMENT_STOP_NO_RETRY'));}
+  }
 
   // Legacy anon JWT is a public, project-enabled credential used only
   // to pass the E8.19 JWT gateway. The Edge runtime does NOT reliably
@@ -129,8 +157,18 @@ export function serveE841MvpRunner(config:RuntimeConfig){
   // A server-side kill switch, reviewed release and live provider resolver are
   // all required. The HTTP body supplies no credentials, actions or release.
   if(fullLoop){
-    if(Deno.env.get('FWIOS_E841_MVP_ENABLED')!=='true')
-      return reply(503,block('MVP_AUTOMATIC_DRAWING_DISABLED'));
+    // Private Vault configuration is read only after the existing service
+    // authentication. Explicit env false is an additional emergency stop.
+    let verifyBinding=config.verifyBinding;
+    try{
+      const rows=await db.unsafe('SELECT name,decrypted_secret FROM vault.decrypted_secrets WHERE name IN ($1,$2)',[PIN_NAME,ENABLE_NAME]);
+      const enable=rows.filter(x=>x.name===ENABLE_NAME),pins=rows.filter(x=>x.name===PIN_NAME);
+      if(enable.length!==1||enable[0].decrypted_secret!=='true'||Deno.env.get('FWIOS_E841_MVP_ENABLED')==='false')
+        return reply(503,block('MVP_AUTOMATIC_DRAWING_DISABLED'));
+      if(pins.length!==1||typeof pins[0].decrypted_secret!=='string'||!/^[a-f0-9]{64}$/.test(pins[0].decrypted_secret))
+        return reply(503,block('MCP_V2_REVIEWED_PIN_UNAVAILABLE'));
+      verifyBinding=createMcpV2Resolver({expectedFingerprint:pins[0].decrypted_secret});
+    }catch{return reply(503,block('MVP_PRIVATE_CONFIG_UNAVAILABLE'))}
     if(typeof verifyBinding!=='function'||typeof engineSha!=='string'||!/^[0-9a-f]{40}$/.test(engineSha)||trustedRelease.release_gate_passed!==true)
       return reply(503,block('REVIEWED_MVP_CONFIG_UNAVAILABLE'));
     const chartToken=Deno.env.get('FWIOS_E815_OPENMARKET_AGENT_TOKEN')||'';
