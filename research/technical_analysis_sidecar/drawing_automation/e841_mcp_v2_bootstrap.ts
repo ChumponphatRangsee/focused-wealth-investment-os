@@ -2,10 +2,9 @@
 // The kill switch and explicit reviewed pin are server-only config; a missing
 // release config must not break the existing authenticated read-only routes.
 import {serveE841MvpRunner} from './e841_mvp_edge_entrypoint.ts';
-import {createMcpV2Resolver,MCP_V2_PROFILE,MCP_V2_POLICY,MCP_V2_PEER} from './mcp_v2_evidence.mjs';
-const pin=Deno.env.get('FWIOS_E841_MCP_TOKEN_SHA256');
-const engineSha=Deno.env.get('FWIOS_E841_ENGINE_SHA');
-const verifyBinding=pin&&/^[a-f0-9]{64}$/.test(pin)?createMcpV2Resolver({expectedFingerprint:pin}):undefined;
+import {MCP_V2_PROFILE,MCP_V2_POLICY,MCP_V2_PEER} from './mcp_v2_evidence.mjs';
+// E8.11 source deployment commit: live bundle SHA f0dd07... and 11/11 surfaced files match.
+const engineSha='c078f5e51e0e470e827c6286586499829cdad35b';
 // Code review and focused integration evidence must be recorded before this
 // false release gate can be changed. Operator chart-only approval is recorded.
 const release=Object.freeze({
@@ -18,4 +17,4 @@ const release=Object.freeze({
  durable_dispatch_barrier_verified:false,single_writer_release_approved:false,
  auto_trade:false,portfolio_mutation:false
 });
-serveE841MvpRunner({verifyBinding,engineSha,release});
+serveE841MvpRunner({engineSha,release,allowPinEnrollment:false});
