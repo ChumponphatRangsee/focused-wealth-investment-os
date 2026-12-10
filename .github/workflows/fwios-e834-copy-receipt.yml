@@ -1,0 +1,43 @@
+name: FWIOS E8.34 COPY-only canonical action and synthetic receipt
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/drawing_automation/e834_*'
+      - 'research/technical_analysis_sidecar/drawing_automation/e829_lab_durable_journal_test.py'
+      - '.github/workflows/fwios-e834-copy-receipt.yml'
+permissions:
+  contents: read
+jobs:
+  canonical-and-receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      isolated_db:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: e829_ci_only
+          POSTGRES_DB: e829_lab_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d e829_lab_ci"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=12
+    env:
+      E829_TEST_DATABASE_URL: postgresql://postgres:e829_ci_only@127.0.0.1:5432/e829_lab_ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - run: node --test research/technical_analysis_sidecar/drawing_automation/e834_canonical_receipt_test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "psycopg[binary]==3.2.9"
+      - name: Independent Python and PostgreSQL golden hash vectors
+        run: python research/technical_analysis_sidecar/drawing_automation/e834_golden_postgres_test.py
