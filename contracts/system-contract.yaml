@@ -286,3 +286,23 @@ cron_crypto_price_rename_2026_11_09:
   portfolio_valuation_snapshot_active: false
   auto_trade: false
   portfolio_accounting_mutation: false
+
+trading_decommission_2026_12_15:
+  authorized_by_user: true
+  runtime_state: retired_live_database_and_edge_verified
+  trading_cron_present: false
+  trading_edge_functions: []
+  trading_schema_present: false
+  trading_database_roles_remaining: 0
+  retired_vault_entries_remaining: 0
+  live_price_worker_versions:
+    price-market-refresh-v1: 39
+    price-sheet-sync-v1: 32
+  retained_cron_ids: [15,16,17,18,19,20]
+  sec_research_captures_preserved: true
+  external_credential_revocation_verified: false
+  portfolio_e2e_acceptance: pending
+  trading_runtime_resurrection: forbidden_without_separate_approval
+  future_gpt_research_separate_from_price_service: true
+  auto_trade: false
+  portfolio_accounting_mutation: false

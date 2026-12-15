@@ -1,5 +1,10 @@
 # Current Production Status — Asset Price Data Service v1.1.0
 
+## 2026-12-15 — Trading Runtime Decommission (live database and Edge removal verified; final acceptance pending)
+
+Trading-only runtime has been retired at the user's direction. Cron #21 absent; GPT BTC Signal Alerts paused; PR #219 closed unmerged. Only price-market-refresh-v1 v39 and price-sheet-sync-v1 v32 remain deployed. Cron #15–20 active. Trading chart schema, two tables, six functions, three roles, and four dedicated Vault entries absent after guarded RESTRICT migrations 20261215044543 and 20261215044606. Price identities 11, symbol mappings 11, observations 1510, quota ledger 132 and SEC captures 8 unchanged at inspection. OpenMarket chart and GPT connector preserved; external credential cleanup and portfolio end-to-end acceptance pending. No auto trading or portfolio-accounting mutation; Shadow OFF and Capital Lineage Production BLOCKED. The older E7/E8 entries below are historical evidence, not current deployment instructions. See [decommission receipt](../decommission/TRADING_RUNTIME_2026_12_15.md). New investment research via GPT Scheduled Tasks is a separate future phase, not a price service deployment.
+
+
 
 ## 2026-12-09 — E8.25 — Pre-dispatch PENDING / Post-provider UNKNOWN Writer Hardening (CODE ONLY; Writer still BLOCKED)
 
