@@ -1,12 +1,89 @@
 contract:
-  id: CAPITAL-LINEAGE-CONTRACT-1.1.1
-  document_version: "1.1.1"
+  id: CAPITAL-LINEAGE-CONTRACT-1.2.0
+  document_version: "1.2.0"
   title: Capital Lineage & Rebalance Attribution
-  date: "2026-11-30"
+  date: "2026-12-28"
   timezone: Asia/Bangkok
-  status: shadow_mode_reuse_first_ui_automation_not_enabled
+  status: conditional_manual_sell_reconciliation_policy_automatic_write_blocked
   auto_trade: false
   portfolio_mutation: false
+
+# This top-level policy is normative for human-operated manual reconciliation.
+# Legacy phase-specific write flags below govern their integrated engines and remain false.
+production_write_policy:
+  version: MANUAL_VS_AUTOMATIC_V1
+  default_write_allowed: false
+  manual:
+    policy_enabled: true
+    mode: CONDITIONAL_OPERATOR_APPROVED
+    actor: human_directed_chat_operator_using_authorized_google_sheets_connector
+    trigger: explicit_current_case_approval_only
+    unattended: false
+    allowed_initial_operation: RECONCILE_ALREADY_POSTED_SELL_LINEAGE_ONLY
+    case_scope: one_account_one_asset_explicitly_enumerated_canonical_source_ids
+    production_destination: existing_Investment_Portfolio_Tracker
+    writable_tabs: [_Capital Lots, _Capital Allocations]
+    writable_cells: existing_schema_data_rows_userEnteredValue_only
+    protected: [Transactions, Holdings, Dashboard, Performance, Checks, 'Price Data', _Market_Data, 'FWIOS Live Valuation', formulas, market_prices, Supabase, GitHub_runtime, scheduled_tasks]
+    conditions:
+      - confirm_production_workbook_identity_tab_ids_schema_and_user_approved_account_asset_source_ids
+      - canonical_SELL_rows_unique_and_existing_Data_Check_OK
+      - match_trade_quantity_price_fee_currency_account_reference_or_unique_composite_to_user_supplied_broker_receipt
+      - preserve_weighted_average_cost_basis_origin_mix_and_source_asset
+      - build_reconciled_per_source_id_shadow_preview_and_verify_native_cash_and_THB_conservation
+      - require_no_unrelated_accounting_or_lineage_integrity_conflicts
+      - capture_private_exact_typed_preimage_and_restore_plan_for_affected_cells
+      - establish_single_writer_window_no_other_lineage_editor_or_automation
+      - immediate_live_preimage_and_duplicate_recheck_before_one_atomic_scoped_batch
+      - verify_exact_write_readback_source_ids_no_duplicate_lots_allocations_and_protected_surface_parity
+      - check_target_lineage_reconciliation_and_dashboard_formula_result
+    replay_protection: deterministic_fingerprint_per_source_id_in_existing_notes_and_private_audit_receipt
+    protected_surface_parity: user_entered_inputs_and_formulas_unchanged_derived_values_may_recalculate
+    evidence:
+      user_provided_complete_or_matched_and_settling_trade_receipt: acceptable_for_closing_already_posted_SELL_attribution_only
+      receipt_settlement_status: record_as_shown_not_independent_authentication
+      reporting_fx: canonical_ledger_reference_rate_with_provenance_not_broker_conversion
+      independently_authenticated_settlement_and_available_cash: required_for_any_future_AVAILABLE_cash_release_or_funding_allocation
+      never_infer_spendable_cash_from_trade_receipt: true
+    returned_cash:
+      inherited_principal_preserves_origin_class_and_origin_asset: true
+      new_profit_origin_asset_is_sold_asset: true
+      initial_status: QUARANTINED_UNRESOLVED
+      available_cash_release_allowed: false
+      new_buy_allocation_allowed: false
+      fresh_capital_inference_allowed: false
+    preflight_exceptions:
+      target_attribution_gap_caused_by_already_posted_SELL: expected_only_if_exactly_explained_by_approved_preview
+      independent_market_price_freshness_failure: report_separately_not_a_lineage_accounting_blocker
+      other_accounting_or_lineage_integrity_failure: STOP_FOR_REVIEW
+    concurrency_and_recovery:
+      server_side_compare_and_swap: NOT_VERIFIED
+      manual_single_writer_window_required: true
+      batch_only_if_exact_preimage_unchanged: true
+      ambiguous_commit_or_readback_mismatch: STOP_FOR_REVIEW_NO_BLIND_RETRY
+      restore_only_if_current_cells_match_expected_written_postimage_and_operator_authorizes: true
+      live_recovery_drill: SKIPPED_BY_USER_NOT_VERIFIED
+    result:
+      successful: MANUAL_LINEAGE_RECORDED_AND_VERIFIED
+      duplicate_same_fingerprint: DUPLICATE_NOOP
+      missing_evidence_or_approval: SHADOW_UPDATE_PENDING
+      conflict_uncertain_outcome_or_failed_safety_gate: STOP_FOR_REVIEW
+    audit_receipt: retain_source_ids_scope_approval_reference_preimage_and_postimage_hashes_result_privately
+    implementation: OPERATOR_RUNBOOK_ONLY_NOT_DEPLOYED_RUNTIME
+    separate_release_approval: required_per_case_not_granted_by_git_merge
+    scope_expansion: separate_approval_required_for_BUY_withdrawal_contribution_or_AVAILABLE_cash_release
+  automatic:
+    production_write_allowed: false
+    enabled: false
+    scheduled_trigger: false
+    shadow_automation: "OFF"
+    existing_phase5_to_phase7_release_gates: unchanged
+    activation_requires_separate_explicit_release_and_verified_runtime: true
+  preserved_invariants:
+    auto_trade: false
+    portfolio_mutation: false
+    canonical_accounting_write_allowed: false
+    price_service_scope_unchanged: true
 
 objective:
   purpose: explain where invested cost basis came from without replacing portfolio accounting
@@ -153,6 +230,7 @@ isolated_shadow_processor:
   activation: SEPARATE_APPROVAL_REQUIRED
 
 phase5_acceptance:
+  production_write_scope: legacy_integrated_or_copy_only_engine_not_manual_operator_policy
   implementation: OFFLINE_FIXTURE_SUITE_ONLY
   scenarios:
     - explicit_evidenced_contribution_buy
@@ -178,6 +256,7 @@ phase5_acceptance:
   production_write_allowed: false
 
 phase6_manual_activation:
+  production_write_scope: legacy_integrated_or_copy_only_engine_not_manual_operator_policy
   stage: READ_ONLY_PREFLIGHT_IMPLEMENTED_NOT_ACTIVATED
   live_write_allowed: false
   live_write_adapter: NOT_IMPLEMENTED
@@ -210,6 +289,7 @@ phase6_manual_activation:
   activation_by_git_merge: forbidden
 
 copy_only_google_sheets_writer:
+  production_write_scope: legacy_integrated_or_copy_only_engine_not_manual_operator_policy
   stage: COPY_ONLY_REHEARSAL_PARTIAL_PASS_NOT_DEPLOYED
   adapter_module: capital_lineage/copy_only_sheet_writer.py
   transport: DEPENDENCY_INJECTED_NO_CREDENTIALS
@@ -270,6 +350,7 @@ copy_full_row_rehearsal:
     production_activation: BLOCKED
 
 phase7_copy_only_e2e:
+  production_write_scope: legacy_integrated_or_copy_only_engine_not_manual_operator_policy
   state: CODE_INTEGRATED_OFFLINE_SYNTHETIC_TESTS_ONLY
   module: capital_lineage/copy_only_e2e.py
   source_operating_workflow: DIME_SCREENSHOT_TRANSACTION_WORKFLOW_Update_11-20-2026.md
@@ -311,6 +392,7 @@ phase7_copy_only_e2e:
 
 
 phase7_remaining_integrations:
+  production_write_scope: legacy_integrated_or_copy_only_engine_not_manual_operator_policy
   date: "2026-11-30"
   state: MERGED_OFFLINE_CODE_ONLY_NOT_DEPLOYED
   image_intake:
