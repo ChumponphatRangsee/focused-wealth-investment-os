@@ -1,5 +1,9 @@
 # Agent Instructions — Asset Price Data Service v1.0.0
 
+## 2026-12-28 Capital Lineage manual-policy boundary
+
+The user separately authorized defining a conditional, human-operated policy for already-posted SELL lineage reconciliation in `contracts/capital-lineage-contract.yaml` and `docs/CAPITAL_LINEAGE.md`. It applies only to an explicitly case-approved manual Google Sheets connector operation on `_Capital Lots` and `_Capital Allocations`, subject to the contract's preflight/readback and quarantine safeguards; it is not a price worker responsibility or automatic activation. No canonical accounting, price service, deployments, Supabase, Cron, broker actions or unattended portfolio mutations are authorized. The existing automated/integrated Capital Lineage writers remain blocked. This is a policy/docs exception, not blanket live-write approval; the older price-only and decommission boundaries remain in force.
+
 ## 2026-12-15 Trading decommission boundary
 
 The user authorized retirement of the technical-analysis / drawing runtime. Do not restore its Edge functions, chart schema, roles, Cron, or old workflows from Git history. Keep Price Service and canonical Sheet accounting separate; preserve SEC-first offline research unless separately authorized to remove it. GPT Scheduled Tasks investment research is outside this production repository; do not deploy it here. See decommission/TRADING_RUNTIME_2026_12_15.md.

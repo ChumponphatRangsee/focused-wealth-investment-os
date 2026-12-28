@@ -1,4 +1,23 @@
-# Capital Lineage & Rebalance Attribution v1.1
+# Capital Lineage & Rebalance Attribution v1.2
+
+## 2026-12-28 — v1.2.0: Manual vs Automatic Production writes (policy only)
+
+The current policy is `contracts/capital-lineage-contract.yaml#production_write_policy`. It supersedes the former **blanket interpretation** of the phase-specific `production_write_allowed: false` flags for a narrow, human-operated manual SELL reconciliation. Those flags remain false for the existing integrated engines, copy-only adapters, scheduled jobs and unattended pipelines. Nothing in this policy deploys an adapter, activates an automatic writer, or grants an individual trade permission by merging code.
+
+| Mode | Policy |
+| --- | --- |
+| Manual, operator-approved | Conditionally permitted for one explicitly approved, already-posted SELL reconciliation (one account, asset and enumerated canonical Source IDs). |
+| Automatic / transaction-triggered | OFF / BLOCKED. Existing Phase 5–7 release gates remain unchanged. |
+| Broker cash availability, BUY allocation, deposits/withdrawals | Outside initial manual scope. Require separate scope approval and independently supported cash/source evidence; never promote a SELL screenshot to spendable cash. |
+
+### Lean manual runbook
+
+1. Confirm the exact Production workbook and two lineage tab identities. Match the authorized account, asset, explicit Source IDs and the user-provided broker receipt(s) against canonical Transactions. Check uniqueness, valid Data Check, and exact amounts; preserve reporting FX provenance. A matched or completed screenshot proves the user-supplied execution evidence for closing already-posted attribution, not independent cash authentication.
+2. Compute a deterministic proportional SELL preview, separate returned principal by original origin class and asset from new realized profit, check native and THB conservation, and place all newly returned lots in `QUARANTINED_UNRESOLVED`. A target attribution discrepancy caused by the approved canonical sale is expected if the preview explains it exactly; report independent price-feed freshness failures separately. Stop for unrelated accounting or lineage integrity failures. No AVAILABLE balance, funding allocation, or external contribution is created.
+3. Obtain case-specific human approval; establish a single-writer window (no concurrent lineage editor or automation). Capture the private typed preimage and restore plan. Immediately re-read target data, uniqueness and canonical evidence. Stop for change/conflict. Send exactly one atomic Sheets batch limited to lineage data cells with `userEnteredValue`; never change formulas, sheet identities, or other tabs.
+4. Read back exact planned values and verify source-ID replay protection using deterministic fingerprints in existing Notes and the private audit receipt, conservation, target attribution reconciliation, and the existing formula-derived Dashboard result. Check protected accounting/price input and formula parity (derived Dashboard, Holdings and Checks values may recalculate). On timeout, ambiguous outcome or mismatch, stop and inspect; do not blindly retry or restore over another editor's changes. A rollback requires the expected written postimage and operator authorization. Retain private audit evidence; no private transaction rows or credentials in GitHub.
+
+**Limit:** Google Sheets server-side CAS and real Production recovery drill remain unverified. The manual policy is a human runbook using the existing authorized connector, not a deployed reliable multi-writer service. The older sections' offline test counts and release blockers are retained as historical evidence for the automated/integrated path. Git merge is not a live write or blanket release. `auto_trade=false`, `portfolio_mutation=false`, Shadow Automation OFF; the price service, canonical accounting and scheduled tasks remain unchanged.
 
 ## Design principle: reuse existing tabs first
 
