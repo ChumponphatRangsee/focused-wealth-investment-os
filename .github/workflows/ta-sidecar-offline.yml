@@ -1,0 +1,40 @@
+name: TA sidecar offline Deno validation
+on:
+  pull_request:
+    paths:
+      - 'research/technical_analysis_sidecar/**'
+      - '.github/workflows/ta-sidecar-offline.yml'
+  push:
+    branches: ['feat/ta-sidecar-phase4-1']
+    paths:
+      - 'research/technical_analysis_sidecar/**'
+      - '.github/workflows/ta-sidecar-offline.yml'
+permissions:
+  contents: read
+jobs:
+  ta-sidecar-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: research/technical_analysis_sidecar
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.0
+      - name: Generate independent synthetic reference
+        run: |
+          python -m pip install 'numpy==2.3.5' 'pandas==2.2.3'
+          python reference.py
+      - name: Deno strict typecheck
+        run: |
+          deno --version
+          deno check index.ts
+      - name: Run offline fixture tests without network permission
+        run: deno test --allow-read=reference.json test.mjs
