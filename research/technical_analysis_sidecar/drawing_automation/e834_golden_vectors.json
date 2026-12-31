@@ -1,0 +1,52 @@
+[
+  {
+    "action": {
+      "event_key": "Bff6ymmQ|BYBIT_SPOT|BTCUSDT|4H|4H:H:1796198400000:BREAK",
+      "agent_id": "agent:e829-copy-test",
+      "chartIndex": 0,
+      "tool": "HorizontalLine",
+      "text": "FWIOS BOS 4H 4H:H:1796198400000:BREAK",
+      "anchors": [
+        {
+          "role": "point",
+          "time": 1796212800000,
+          "price": 60001.125
+        }
+      ],
+      "style": {
+        "color": "#2EAB64",
+        "lineStyle": "solid",
+        "lineWidth": 2
+      },
+      "engine_sha": "c9389300541f66e973b6ecd1d9be986c768162a7",
+      "analysis_id": "ta-analysis-sha256-v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "closed_at_ms": 1796212800000
+    },
+    "sha256": "deb1999616a88c6be04978c280d596a827a49b5669c387c96351bb46139c8054"
+  },
+  {
+    "action": {
+      "event_key": "Bff6ymmQ|BYBIT_SPOT|BTCUSDT|1D|1D:L:1796428800000:BREAK",
+      "agent_id": "agent:e829-copy-test",
+      "chartIndex": 1,
+      "tool": "HorizontalLine",
+      "text": "FWIOS CHOCH 1D 1D:L:1796428800000:BREAK",
+      "anchors": [
+        {
+          "role": "point",
+          "time": 1796515200000,
+          "price": 41858
+        }
+      ],
+      "style": {
+        "color": "#E49A34",
+        "lineStyle": "dashed",
+        "lineWidth": 2
+      },
+      "engine_sha": "c9389300541f66e973b6ecd1d9be986c768162a7",
+      "analysis_id": "ta-analysis-sha256-v1:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "closed_at_ms": 1796515200000
+    },
+    "sha256": "e2e5764f3463e8a52e6c33eac451db3ed2ed6716408f21e61fdf26e660d2af70"
+  }
+]
